@@ -5,9 +5,8 @@
   "body": "刷题新增间隔复习，备忘、复习与番茄钟支持系统通知提醒。",
   "notes": "刷题新增「复习」标签：答错的题自动进入间隔复习队列，按 1/2/4/7/15/30/60 天排期，答错回到 10 分钟后再练\n首页刷题卡片显示今日待复习数量，复习页可查看队列、提前复习与移出\n支持系统通知提醒：备忘到点、复习到期、番茄钟结束都会在通知栏提醒\n通知权限在首次使用相关功能时申请，不想要可在系统设置中关闭",
   "button": "",
-  "url": "https://ghfast.top/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.2/shiyongbujian-v1.3.2.apk",
+  "url": "https://gh-proxy.org/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.2/shiyongbujian-v1.3.2.apk",
   "urls": [
-    "https://ghfast.top/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.2/shiyongbujian-v1.3.2.apk",
     "https://gh-proxy.org/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.2/shiyongbujian-v1.3.2.apk",
     "https://hhhky.github.io/shiyongbujian/apk/latest.apk",
     "https://github.com/hhhky/shiyongbujian/releases/download/v1.3.2/shiyongbujian-v1.3.2.apk"
