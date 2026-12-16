@@ -1,18 +1,18 @@
 {
   "_help": "改完提交即可推送到客户端。id 变化才算一条新公告；title 为空则不显示；minVersion 表示只在低于该版本的客户端上显示；version 写新版本号、notes 写该版本更新内容（版本页展示，换行分隔）、urls 写下载地址数组（按顺序尝试，第一个最快）时，旧版本客户端会在公告里看到「发现新版本」，版本页会显示更新内容和安装按钮。usageEndpoint 是匿名使用统计的上报地址（填 Cloudflare Worker 的根地址，留空则客户端完全不上报）。",
-  "id": 24,
-  "title": "v1.3.1 已发布",
-  "body": "软件更名「卷王课桌」，修复曜石黑主题，刷题热力图换成月历视图。",
-  "notes": "软件正式更名为「卷王课桌」\n移除自定义背景图功能，修复暗黑主题文字看不清的问题，并更名为「曜石黑」\n关于页移除「开源」入口\n移除匿名使用统计开关及相关代码，App 不再包含任何统计上报逻辑\n刷题热力图改为与专注页一致的月历画布视图，可按月切换",
+  "id": 25,
+  "title": "v1.3.2 已发布",
+  "body": "刷题新增间隔复习，备忘、复习与番茄钟支持系统通知提醒。",
+  "notes": "刷题新增「复习」标签：答错的题自动进入间隔复习队列，按 1/2/4/7/15/30/60 天排期，答错回到 10 分钟后再练\n首页刷题卡片显示今日待复习数量，复习页可查看队列、提前复习与移出\n支持系统通知提醒：备忘到点、复习到期、番茄钟结束都会在通知栏提醒\n通知权限在首次使用相关功能时申请，不想要可在系统设置中关闭",
   "button": "",
-  "url": "https://ghfast.top/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.1/shiyongbujian-v1.3.1.apk",
+  "url": "https://ghfast.top/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.2/shiyongbujian-v1.3.2.apk",
   "urls": [
-    "https://ghfast.top/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.1/shiyongbujian-v1.3.1.apk",
-    "https://gh-proxy.org/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.1/shiyongbujian-v1.3.1.apk",
+    "https://ghfast.top/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.2/shiyongbujian-v1.3.2.apk",
+    "https://gh-proxy.org/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.2/shiyongbujian-v1.3.2.apk",
     "https://hhhky.github.io/shiyongbujian/apk/latest.apk",
-    "https://github.com/hhhky/shiyongbujian/releases/download/v1.3.1/shiyongbujian-v1.3.1.apk"
+    "https://github.com/hhhky/shiyongbujian/releases/download/v1.3.2/shiyongbujian-v1.3.2.apk"
   ],
-  "version": "1.3.1",
+  "version": "1.3.2",
   "minVersion": "",
   "force": false,
   "usageEndpoint": ""
