@@ -1,45 +1,130 @@
 const DB_NAME = 'ReviewAppDB';
-const DB_VERSION = 3;
+const DB_VERSION = 9;
+// 其他模块（如刷题存储）共用同一个版本号，避免各处写死后不一致
+window.__DB_VERSION = DB_VERSION;
+
+// 统一的数据库结构升级逻辑（openDB / dbOp 共用）
+function upgradeSchema(db, oldVersion, tx) {
+  if (oldVersion < 1) {
+    if (!db.objectStoreNames.contains('categories')) {
+      db.createObjectStore('categories', { keyPath: 'id', autoIncrement: true });
+    }
+    if (!db.objectStoreNames.contains('files')) {
+      const fs = db.createObjectStore('files', { keyPath: 'id', autoIncrement: true });
+      fs.createIndex('categoryId', 'categoryId', { unique: false });
+    }
+  }
+
+  if (oldVersion < 2) {
+    if (!db.objectStoreNames.contains('memos')) {
+      const ms = db.createObjectStore('memos', { keyPath: 'id', autoIncrement: true });
+      ms.createIndex('createdAt', 'createdAt', { unique: false });
+    }
+    if (!db.objectStoreNames.contains('workflows')) {
+      db.createObjectStore('workflows', { keyPath: 'id', autoIncrement: true });
+    }
+    if (!db.objectStoreNames.contains('workflow_nodes')) {
+      const wns = db.createObjectStore('workflow_nodes', { keyPath: 'id', autoIncrement: true });
+      wns.createIndex('workflowId', 'workflowId', { unique: false });
+    }
+  }
+
+  if (oldVersion < 3) {
+    if (db.objectStoreNames.contains('workflow_nodes')) {
+      db.deleteObjectStore('workflow_nodes');
+    }
+    const wns = db.createObjectStore('workflow_nodes', { keyPath: 'id', autoIncrement: true });
+    wns.createIndex('workflowId', 'workflowId', { unique: false });
+  }
+
+  if (oldVersion < 4) {
+    if (!db.objectStoreNames.contains('focus_tasks')) {
+      db.createObjectStore('focus_tasks', { keyPath: 'id', autoIncrement: true });
+    }
+    if (!db.objectStoreNames.contains('focus_sessions')) {
+      const fss = db.createObjectStore('focus_sessions', { keyPath: 'id', autoIncrement: true });
+      fss.createIndex('taskId', 'taskId', { unique: false });
+      fss.createIndex('startAt', 'startAt', { unique: false });
+    }
+  }
+
+  // v5：课表课程 + 备忘录关联课程。meta 字段留给后续扩展（单双周、调课等）
+  if (oldVersion < 5) {
+    if (!db.objectStoreNames.contains('courses')) {
+      const cs = db.createObjectStore('courses', { keyPath: 'id', autoIncrement: true });
+      cs.createIndex('dayOfWeek', 'dayOfWeek', { unique: false });
+    }
+    if (tx) {
+      const memos = tx.objectStore('memos');
+      if (!memos.indexNames.contains('courseId')) {
+        memos.createIndex('courseId', 'courseId', { unique: false });
+      }
+    }
+  }
+  // v6：刷题题库、题目、作答记录与标记
+  if (oldVersion < 6) {
+    if (!db.objectStoreNames.contains('shua_banks')) {
+      db.createObjectStore('shua_banks', { keyPath: 'id', autoIncrement: true });
+    }
+    if (!db.objectStoreNames.contains('shua_questions')) {
+      const sq = db.createObjectStore('shua_questions', { keyPath: 'id', autoIncrement: true });
+      sq.createIndex('bankId', 'bankId', { unique: false });
+    }
+    if (!db.objectStoreNames.contains('shua_records')) {
+      const sr = db.createObjectStore('shua_records', { keyPath: 'id', autoIncrement: true });
+      sr.createIndex('bankId', 'bankId', { unique: false });
+      sr.createIndex('qid', 'qid', { unique: false });
+    }
+    if (!db.objectStoreNames.contains('shua_flags')) {
+      db.createObjectStore('shua_flags', { keyPath: 'qid' });
+    }
+  }
+
+  // v7：刷题时长与题库组
+  if (oldVersion < 7) {
+    if (!db.objectStoreNames.contains('shua_time')) {
+      db.createObjectStore('shua_time', { keyPath: 'date' });
+    }
+    if (!db.objectStoreNames.contains('shua_groups')) {
+      db.createObjectStore('shua_groups', { keyPath: 'id', autoIncrement: true });
+    }
+  }
+
+  // v8：自定义背景图资源表 + 备忘提醒字段
+  if (oldVersion < 8) {
+    if (!db.objectStoreNames.contains('app_assets')) {
+      db.createObjectStore('app_assets', { keyPath: 'key' });
+    }
+    // 旧备忘补 null，不删字段、不重排；读路径 normalizeMemo 还会再兜底一次
+    if (tx && db.objectStoreNames.contains('memos')) {
+      const memoStore = tx.objectStore('memos');
+      memoStore.openCursor().onsuccess = function (e) {
+        const cursor = e.target.result;
+        if (!cursor) return;
+        const m = cursor.value;
+        if (m.remindAt === undefined) m.remindAt = null;
+        if (m.remindOffsetMin === undefined) m.remindOffsetMin = null;
+        if (m.remindFiredAt === undefined) m.remindFiredAt = null;
+        cursor.update(m);
+        cursor.continue();
+      };
+    }
+  }
+
+  // v9：刷题间隔重复复习队列（qid → 阶数、到期时间）
+  if (oldVersion < 9) {
+    if (!db.objectStoreNames.contains('shua_review')) {
+      db.createObjectStore('shua_review', { keyPath: 'qid' });
+    }
+  }
+}
 
 function openDB() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
 
     req.onupgradeneeded = (e) => {
-      const db = e.target.result;
-      const oldVersion = e.oldVersion || 0;
-
-      if (oldVersion < 1) {
-        if (!db.objectStoreNames.contains('categories')) {
-          db.createObjectStore('categories', { keyPath: 'id', autoIncrement: true });
-        }
-        if (!db.objectStoreNames.contains('files')) {
-          const fs = db.createObjectStore('files', { keyPath: 'id', autoIncrement: true });
-          fs.createIndex('categoryId', 'categoryId', { unique: false });
-        }
-      }
-
-      if (oldVersion < 2) {
-        if (!db.objectStoreNames.contains('memos')) {
-          const ms = db.createObjectStore('memos', { keyPath: 'id', autoIncrement: true });
-          ms.createIndex('createdAt', 'createdAt', { unique: false });
-        }
-        if (!db.objectStoreNames.contains('workflows')) {
-          db.createObjectStore('workflows', { keyPath: 'id', autoIncrement: true });
-        }
-        if (!db.objectStoreNames.contains('workflow_nodes')) {
-          const wns = db.createObjectStore('workflow_nodes', { keyPath: 'id', autoIncrement: true });
-          wns.createIndex('workflowId', 'workflowId', { unique: false });
-        }
-      }
-
-      if (oldVersion < 3) {
-        if (db.objectStoreNames.contains('workflow_nodes')) {
-          db.deleteObjectStore('workflow_nodes');
-        }
-        const wns = db.createObjectStore('workflow_nodes', { keyPath: 'id', autoIncrement: true });
-        wns.createIndex('workflowId', 'workflowId', { unique: false });
-      }
+      upgradeSchema(e.target.result, e.oldVersion || 0, e.target.transaction);
     };
 
     req.onsuccess = (e) => { const db = e.target.result; resolve(db); };
@@ -53,40 +138,7 @@ function dbOp(storeName, mode, callback) {
     const openReq = indexedDB.open(DB_NAME, DB_VERSION);
 
     openReq.onupgradeneeded = (e) => {
-      const db = e.target.result;
-      const oldVersion = e.oldVersion || 0;
-
-      if (oldVersion < 1) {
-        if (!db.objectStoreNames.contains('categories')) {
-          db.createObjectStore('categories', { keyPath: 'id', autoIncrement: true });
-        }
-        if (!db.objectStoreNames.contains('files')) {
-          const fs = db.createObjectStore('files', { keyPath: 'id', autoIncrement: true });
-          fs.createIndex('categoryId', 'categoryId', { unique: false });
-        }
-      }
-
-      if (oldVersion < 2) {
-        if (!db.objectStoreNames.contains('memos')) {
-          const ms = db.createObjectStore('memos', { keyPath: 'id', autoIncrement: true });
-          ms.createIndex('createdAt', 'createdAt', { unique: false });
-        }
-        if (!db.objectStoreNames.contains('workflows')) {
-          db.createObjectStore('workflows', { keyPath: 'id', autoIncrement: true });
-        }
-        if (!db.objectStoreNames.contains('workflow_nodes')) {
-          const wns = db.createObjectStore('workflow_nodes', { keyPath: 'id', autoIncrement: true });
-          wns.createIndex('workflowId', 'workflowId', { unique: false });
-        }
-      }
-
-      if (oldVersion < 3) {
-        if (db.objectStoreNames.contains('workflow_nodes')) {
-          db.deleteObjectStore('workflow_nodes');
-        }
-        const wns = db.createObjectStore('workflow_nodes', { keyPath: 'id', autoIncrement: true });
-        wns.createIndex('workflowId', 'workflowId', { unique: false });
-      }
+      upgradeSchema(e.target.result, e.oldVersion || 0, e.target.transaction);
     };
 
     openReq.onsuccess = (e) => {
@@ -172,12 +224,43 @@ async function updateFileName(id, newName) {
 }
 
 // ── Memo operations ────────────────────────
-async function addMemo(title, content, deadline, autoDelete) {
-  return dbOp('memos', 'readwrite', (s) => s.add({ title, content, deadline: deadline || null, autoDelete: !!autoDelete, createdAt: Date.now() }));
+// 旧数据可能缺少 done / doneAt / startDate，读取时补默认值，不重排、不清空
+function normalizeMemo(m) {
+  if (!m) return m;
+  var created = typeof m.createdAt === 'number' ? m.createdAt : Date.now();
+  m.done = m.done === true;
+  m.doneAt = m.done ? (typeof m.doneAt === 'number' ? m.doneAt : (m.updatedAt || created)) : null;
+  m.startDate = (typeof m.startDate === 'number' && m.startDate > 0) ? m.startDate : created;
+  // 历史数据里可能存成 "false" / 0 / "0"，只有明确 true 才允许自动删除
+  m.autoDelete = m.autoDelete === true;
+  // 提醒字段：老数据没有就给 null，避免 NaN 参与比较
+  m.remindAt = (typeof m.remindAt === 'number' && m.remindAt > 0) ? m.remindAt : null;
+  m.remindOffsetMin = (typeof m.remindOffsetMin === 'number') ? m.remindOffsetMin : null;
+  m.remindFiredAt = (typeof m.remindFiredAt === 'number' && m.remindFiredAt > 0) ? m.remindFiredAt : null;
+  return m;
+}
+
+async function addMemo(title, content, deadline, autoDelete, courseId, startDate, remindAt, remindOffsetMin) {
+  return dbOp('memos', 'readwrite', (s) => s.add({
+    title: title,
+    content: content,
+    deadline: deadline || null,
+    autoDelete: autoDelete === true,
+    done: false,
+    doneAt: null,
+    startDate: (typeof startDate === 'number' && startDate > 0) ? startDate : Date.now(),
+    remindAt: (typeof remindAt === 'number' && remindAt > 0) ? remindAt : null,
+    remindOffsetMin: (typeof remindOffsetMin === 'number') ? remindOffsetMin : null,
+    remindFiredAt: null,
+    courseId: courseId || null,
+    meta: {},
+    createdAt: Date.now()
+  }));
 }
 
 async function getMemos() {
-  return dbOp('memos', 'readonly', (s) => s.getAll());
+  const list = await dbOp('memos', 'readonly', (s) => s.getAll());
+  return (list || []).map(normalizeMemo);
 }
 
 async function deleteMemo(id) {
@@ -198,8 +281,22 @@ async function updateMemo(id, updates) {
         if (updates.title !== undefined) memo.title = updates.title;
         if (updates.content !== undefined) memo.content = updates.content;
         if (updates.deadline !== undefined) memo.deadline = updates.deadline;
-        if (updates.autoDelete !== undefined) memo.autoDelete = updates.autoDelete;
-        store.put(memo);
+        if (updates.autoDelete !== undefined) memo.autoDelete = updates.autoDelete === true;
+        if (updates.courseId !== undefined) memo.courseId = updates.courseId || null;
+        if (updates.startDate !== undefined) memo.startDate = updates.startDate || memo.createdAt;
+        if (updates.done !== undefined) {
+          memo.done = updates.done === true;
+          memo.doneAt = memo.done ? Date.now() : null;
+        }
+        if (updates.doneAt !== undefined) memo.doneAt = updates.doneAt || null;
+        if (updates.remindAt !== undefined) {
+          const next = (typeof updates.remindAt === 'number' && updates.remindAt > 0) ? updates.remindAt : null;
+          if (next !== memo.remindAt) memo.remindFiredAt = null; // 提醒时间变了就重新触发
+          memo.remindAt = next;
+        }
+        if (updates.remindOffsetMin !== undefined) memo.remindOffsetMin = updates.remindOffsetMin;
+        if (updates.remindFiredAt !== undefined) memo.remindFiredAt = updates.remindFiredAt || null;
+        store.put(normalizeMemo(memo));
       };
       getReq.onerror = function() { db.close(); reject(getReq.error); };
       tx.oncomplete = function() { db.close(); resolve(); };
@@ -293,4 +390,134 @@ async function deleteWorkflowNode(id) {
   for (var i = 0; i < toDelete.length; i++) {
     await dbOp('workflow_nodes', 'readwrite', (s) => s.delete(toDelete[i]));
   }
+}
+
+// ── Focus / Pomodoro operations ────────────────
+// focus_tasks:    { id, name, color, createdAt }
+// focus_sessions: { id, taskId, taskName, startAt, endAt, durationSec, mode, completed }
+
+async function addFocusTask(name, color) {
+  return dbOp('focus_tasks', 'readwrite', (s) => s.add({ name, color, createdAt: Date.now() }));
+}
+
+async function getFocusTasks() {
+  return dbOp('focus_tasks', 'readonly', (s) => s.getAll());
+}
+
+async function updateFocusTask(id, updates) {
+  return new Promise((resolve, reject) => {
+    var openReq = indexedDB.open(DB_NAME, DB_VERSION);
+    openReq.onsuccess = function(e) {
+      var db = e.target.result;
+      var tx = db.transaction('focus_tasks', 'readwrite');
+      var store = tx.objectStore('focus_tasks');
+      var getReq = store.get(id);
+      getReq.onsuccess = function() {
+        var task = getReq.result;
+        if (!task) { db.close(); reject(new Error('任务不存在')); return; }
+        if (updates.name !== undefined) task.name = updates.name;
+        if (updates.color !== undefined) task.color = updates.color;
+        store.put(task);
+      };
+      getReq.onerror = function() { db.close(); reject(getReq.error); };
+      tx.oncomplete = function() { db.close(); resolve(); };
+      tx.onerror = function() { db.close(); reject(tx.error); };
+    };
+    openReq.onerror = function(e) { reject(e.target.error); };
+  });
+}
+
+async function deleteFocusTask(id) {
+  return dbOp('focus_tasks', 'readwrite', (s) => s.delete(id));
+}
+
+async function addFocusSession(session) {
+  return dbOp('focus_sessions', 'readwrite', (s) => s.add(session));
+}
+
+async function getFocusSessions() {
+  return dbOp('focus_sessions', 'readonly', (s) => s.getAll());
+}
+
+async function deleteFocusSession(id) {
+  return dbOp('focus_sessions', 'readwrite', (s) => s.delete(id));
+}
+
+// ── Course / Timetable operations ───────────────
+// courses: { id, name, teacher, room, dayOfWeek(1-7), startSection, endSection,
+//            startWeek, endWeek, weekParity('all'|'odd'|'even'), color, note, meta }
+async function addCourse(data) {
+  const course = Object.assign({
+    name: '',
+    teacher: '',
+    room: '',
+    dayOfWeek: 1,
+    startSection: 1,
+    endSection: 2,
+    startWeek: 1,
+    endWeek: 20,
+    weekParity: 'all',
+    color: '#0ea5e9',
+    note: '',
+    meta: {}
+  }, data || {});
+  course.createdAt = Date.now();
+  course.updatedAt = course.createdAt;
+  return dbOp('courses', 'readwrite', (s) => s.add(course));
+}
+
+async function getCourses() {
+  return dbOp('courses', 'readonly', (s) => s.getAll());
+}
+
+async function getCourseById(id) {
+  return dbOp('courses', 'readonly', (s) => s.get(id));
+}
+
+async function updateCourse(id, updates) {
+  return new Promise((resolve, reject) => {
+    const openReq = indexedDB.open(DB_NAME, DB_VERSION);
+    openReq.onupgradeneeded = (e) => {
+      upgradeSchema(e.target.result, e.oldVersion || 0, e.target.transaction);
+    };
+    openReq.onsuccess = (e) => {
+      const db = e.target.result;
+      const tx = db.transaction('courses', 'readwrite');
+      const store = tx.objectStore('courses');
+      const getReq = store.get(id);
+      getReq.onsuccess = () => {
+        const course = getReq.result;
+        if (!course) { db.close(); reject(new Error('课程不存在')); return; }
+        Object.keys(updates || {}).forEach((k) => {
+          if (k === 'id' || k === 'createdAt') return;
+          course[k] = updates[k];
+        });
+        course.updatedAt = Date.now();
+        store.put(course);
+      };
+      getReq.onerror = () => { db.close(); reject(getReq.error); };
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+    openReq.onerror = (e) => reject(e.target.error);
+  });
+}
+
+async function deleteCourse(id) {
+  return dbOp('courses', 'readwrite', (s) => s.delete(id));
+}
+
+async function getMemosByCourse(courseId) {
+  const memos = await dbOp('memos', 'readonly', (s) => s.getAll());
+  return (memos || []).map(normalizeMemo).filter((m) => m.courseId === courseId);
+}
+
+// ── App assets（自定义背景图等）──────────────
+// 只存 Blob，不进 localStorage，避免占用 main-thread 的 5MB 配额
+async function getAppAsset(key) {
+  return dbOp('app_assets', 'readonly', (s) => s.get(key));
+}
+
+async function deleteAppAsset(key) {
+  return dbOp('app_assets', 'readwrite', (s) => s.delete(key));
 }

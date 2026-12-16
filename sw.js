@@ -1,4 +1,4 @@
-const CACHE = 'review-v34';
+const CACHE = 'review-v37';
 
 // Cache all local files on install
 self.addEventListener('install', e => {
@@ -26,6 +26,8 @@ self.addEventListener('install', e => {
         './js/course-webview-hooks.js',
         './js/data-transfer.js',
         './js/announce.js',
+        './js/usage.js',
+        './js/notify.js',
         './js/tailwind.js',
         './js/pdf.min.js',
         './js/pdf.worker.min.js',

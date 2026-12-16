@@ -14,3 +14,5 @@ android/captures/
 *.keystore
 *.jks
 *.b64
+.wrangler/
+.dev.vars

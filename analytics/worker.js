@@ -15,6 +15,15 @@
 const WIDGET_ALLOW = ['focus', 'schedule', 'shua', 'review', 'memo', 'mindmap'];
 const MAX_WIDGET_COUNT = 500;
 
+const WIDGET_NAMES = {
+  focus: '专注',
+  schedule: '课表',
+  shua: '刷题',
+  review: '资料',
+  memo: '备忘',
+  mindmap: '导图'
+};
+
 function corsHeaders() {
   return {
     'Access-Control-Allow-Origin': '*',
@@ -41,6 +50,11 @@ function cleanId(v, max) {
   return typeof v === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(v) ? v.slice(0, max) : '';
 }
 
+function pct(part, whole) {
+  if (!whole) return 0;
+  return Math.round((part / whole) * 1000) / 10;
+}
+
 async function handleUsage(request, env) {
   let body;
   try {
@@ -53,8 +67,8 @@ async function handleUsage(request, env) {
   const device = cleanId(body.device, 64);
   if (!device) return json({ ok: false, error: 'bad_device' }, 400);
 
-  const session = cleanId(body.session, 64) || device;
   const version = typeof body.version === 'string' ? body.version.slice(0, 16) : '';
+  const session = cleanId(body.session, 64) || device;
   const date = cstDate();
   const now = Date.now();
 
@@ -74,15 +88,24 @@ async function handleUsage(request, env) {
     'INSERT OR IGNORE INTO dau (date, device, first_seen, version) VALUES (?, ?, ?, ?)'
   ).bind(date, device, now, version));
 
+  // 设备首次出现只记一次，last_date 每次更新
   stmts.push(env.DB.prepare(
-    'INSERT INTO app_daily (date, sessions) VALUES (?, 1) ON CONFLICT(date) DO UPDATE SET sessions = sessions + 1'
-  ).bind(date));
+    'INSERT INTO devices (device, first_date, first_version, last_date) VALUES (?, ?, ?, ?) ' +
+    'ON CONFLICT(device) DO UPDATE SET last_date = excluded.last_date'
+  ).bind(device, date, version, date));
+
+  stmts.push(env.DB.prepare(
+    'INSERT OR IGNORE INTO session_seen (date, session, device) VALUES (?, ?, ?)'
+  ).bind(date, session, device));
 
   Object.keys(widgets).forEach((key) => {
     stmts.push(env.DB.prepare(
       'INSERT INTO widget_daily (date, widget, count) VALUES (?, ?, ?) ' +
       'ON CONFLICT(date, widget) DO UPDATE SET count = count + excluded.count'
     ).bind(date, key, widgets[key]));
+    stmts.push(env.DB.prepare(
+      'INSERT OR IGNORE INTO widget_devices (date, widget, device) VALUES (?, ?, ?)'
+    ).bind(date, key, device));
   });
 
   try {
@@ -104,43 +127,74 @@ async function handleStats(env, url) {
   const start7 = cstDate(6);
   const start30 = cstDate(29);
 
-  const [todayRow, yesterdayRow, weekRow, totalRow, days, widgetsToday, widgets7d, widgetsAll, sessionsToday] = await env.DB.batch([
+  const stmts = [
     env.DB.prepare('SELECT COUNT(*) AS n FROM dau WHERE date = ?').bind(today),
     env.DB.prepare('SELECT COUNT(*) AS n FROM dau WHERE date = ?').bind(yesterday),
-    env.DB.prepare('SELECT date, COUNT(*) AS n FROM dau WHERE date >= ? GROUP BY date').bind(start7),
-    env.DB.prepare('SELECT COUNT(*) AS n FROM dau').bind(),
+    env.DB.prepare('SELECT date, COUNT(*) AS n FROM dau WHERE date >= ? GROUP BY date ORDER BY date').bind(start7),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM devices').bind(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM devices WHERE first_date = ?').bind(today),
     env.DB.prepare('SELECT date, COUNT(*) AS n FROM dau WHERE date >= ? GROUP BY date ORDER BY date').bind(start30),
     env.DB.prepare('SELECT widget, SUM(count) AS n FROM widget_daily WHERE date = ? GROUP BY widget ORDER BY n DESC').bind(today),
     env.DB.prepare('SELECT widget, SUM(count) AS n FROM widget_daily WHERE date >= ? GROUP BY widget ORDER BY n DESC').bind(start7),
     env.DB.prepare('SELECT widget, SUM(count) AS n FROM widget_daily GROUP BY widget ORDER BY n DESC').bind(),
-    env.DB.prepare('SELECT sessions FROM app_daily WHERE date = ?').bind(today)
-  ]);
+    env.DB.prepare('SELECT widget, COUNT(*) AS n FROM widget_devices WHERE date = ? GROUP BY widget ORDER BY n DESC').bind(today),
+    env.DB.prepare('SELECT widget, COUNT(DISTINCT device) AS n FROM widget_devices WHERE date >= ? GROUP BY widget ORDER BY n DESC').bind(start7),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM session_seen WHERE date = ?').bind(today),
+    env.DB.prepare('SELECT version, COUNT(*) AS n FROM dau WHERE date = ? GROUP BY version ORDER BY n DESC').bind(today),
+    env.DB.prepare('SELECT version, COUNT(DISTINCT device) AS n FROM dau WHERE date >= ? GROUP BY version ORDER BY n DESC').bind(start30)
+  ];
 
-  const weekDays = (weekRow.results || []).reduce((n, r) => n + r.n, 0);
+  // 留存：N 天前的活跃设备里，今天还在用的比例（N=1..7）
+  for (let off = 1; off <= 7; off++) {
+    stmts.push(env.DB.prepare(
+      'SELECT (SELECT COUNT(*) FROM dau WHERE date = ?1) AS base, ' +
+      '(SELECT COUNT(*) FROM dau a JOIN dau b ON a.device = b.device WHERE a.date = ?1 AND b.date = ?2) AS kept'
+    ).bind(cstDate(off), today));
+  }
+
+  let res;
+  try {
+    res = await env.DB.batch(stmts);
+  } catch (e) {
+    return json({ ok: false, error: 'db_error' }, 500);
+  }
+
+  const pick = (i) => (res[i] && res[i].results) || [];
+  const one = (i) => pick(i)[0] || {};
+
+  const weekDays = pick(2).reduce((n, r) => n + r.n, 0);
+  const todayDevices = one(0).n || 0;
+  const widgetsToday = pick(6);
+  const devicesToday = pick(9);
+
+  // 部件渗透率 = 用过该部件的设备数 / 当日活跃设备
+  const penetration = devicesToday.map((r) => ({ widget: r.widget, devices: r.n, rate: pct(r.n, todayDevices) }));
+
+  const retention = [];
+  for (let off = 1; off <= 7; off++) {
+    const row = one(14 + off - 1) || {};
+    retention.push({ offset: off, base: row.base || 0, kept: row.kept || 0, rate: pct(row.kept || 0, row.base || 0) });
+  }
 
   return json({
     ok: true,
     date: today,
-    today: todayRow.results[0] ? todayRow.results[0].n : 0,
-    yesterday: yesterdayRow.results[0] ? yesterdayRow.results[0].n : 0,
+    today: todayDevices,
+    yesterday: one(1).n || 0,
     avg7: Math.round((weekDays / 7) * 10) / 10,
-    total: totalRow.results[0] ? totalRow.results[0].n : 0,
-    sessionsToday: sessionsToday.results[0] ? sessionsToday.results[0].sessions : 0,
-    days: days.results || [],
-    widgetsToday: widgetsToday.results || [],
-    widgets7d: widgets7d.results || [],
-    widgetsAll: widgetsAll.results || []
+    total: one(3).n || 0,
+    newToday: one(4).n || 0,
+    sessionsToday: one(11).n || 0,
+    days: pick(5),
+    widgetsToday,
+    widgets7d: pick(7),
+    widgetsAll: pick(8),
+    penetration,
+    versionsToday: pick(12),
+    versions30d: pick(13),
+    retention
   });
 }
-
-const WIDGET_NAMES = {
-  focus: '专注',
-  schedule: '课表',
-  shua: '刷题',
-  review: '资料',
-  memo: '备忘',
-  mindmap: '导图'
-};
 
 function adminPage() {
   return `<!DOCTYPE html>
@@ -148,17 +202,18 @@ function adminPage() {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>使用统计</title>
+<title>卷王课桌 · 使用统计</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', Roboto, sans-serif; background: #eef1f6; color: #1d1d1f; padding: 20px 16px 40px; }
-  .wrap { max-width: 720px; margin: 0 auto; }
+  .wrap { max-width: 760px; margin: 0 auto; }
   h1 { font-size: 20px; margin: 0 0 4px; }
   .sub { font-size: 12px; color: #8a8a95; margin-bottom: 18px; }
   .cards { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 16px; }
   .card { background: #fff; border-radius: 16px; padding: 14px 16px; box-shadow: 0 1px 2px rgba(24,26,60,.04), 0 10px 24px -16px rgba(46,50,94,.24); }
   .label { font-size: 12px; color: #8a8a95; }
-  .value { font-size: 24px; font-weight: 700; margin-top: 2px; }
+  .value { font-size: 24px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .hint { font-size: 11px; color: #a0a0a8; margin-top: 2px; }
   .panel { background: #fff; border-radius: 16px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 2px rgba(24,26,60,.04), 0 10px 24px -16px rgba(46,50,94,.24); }
   .panel h2 { font-size: 14px; margin: 0 0 12px; }
   .chart { display: flex; align-items: flex-end; gap: 3px; height: 120px; }
@@ -170,10 +225,16 @@ function adminPage() {
   .row .name { width: 44px; flex-shrink: 0; color: #5f5f6b; }
   .track { flex: 1; height: 8px; background: #eef1f6; border-radius: 999px; overflow: hidden; }
   .fill { height: 100%; background: linear-gradient(135deg,#a78bfa,#7c3aed); border-radius: 999px; }
-  .num { width: 48px; text-align: right; color: #5f5f6b; font-variant-numeric: tabular-nums; }
+  .num { width: 92px; text-align: right; color: #5f5f6b; font-variant-numeric: tabular-nums; }
+  .num small { color: #a0a0a8; margin-left: 4px; }
+  .grid2 { display: grid; grid-template-columns: 1fr; gap: 16px; }
+  .ret { display: flex; align-items: flex-end; gap: 6px; height: 90px; }
+  .ret .b { flex: 1; background: #a7f3d0; border-radius: 4px 4px 2px 2px; min-height: 2px; position: relative; }
+  .ret .b span { position: absolute; bottom: -16px; left: 50%; transform: translateX(-50%); font-size: 9px; color: #a0a0a8; }
+  .ret .b em { position: absolute; top: -15px; left: 50%; transform: translateX(-50%); font-size: 9px; color: #5f5f6b; font-style: normal; }
   .empty { color: #a0a0a8; font-size: 13px; padding: 12px 0; text-align: center; }
   .foot { font-size: 11px; color: #a0a0a8; text-align: center; margin-top: 8px; }
-  @media (min-width: 640px) { .cards { grid-template-columns: repeat(4, 1fr); } }
+  @media (min-width: 640px) { .cards { grid-template-columns: repeat(4, 1fr); } .grid2 { grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
 <body>
@@ -182,10 +243,17 @@ function adminPage() {
   <p class="sub" id="sub">加载中…</p>
 
   <div class="cards">
-    <div class="card"><div class="label">今日活跃</div><div class="value" id="today">-</div></div>
+    <div class="card"><div class="label">今日活跃</div><div class="value" id="today">-</div><div class="hint" id="newHint"></div></div>
     <div class="card"><div class="label">昨日活跃</div><div class="value" id="yesterday">-</div></div>
     <div class="card"><div class="label">近 7 天日均</div><div class="value" id="avg7">-</div></div>
     <div class="card"><div class="label">累计设备</div><div class="value" id="total">-</div></div>
+  </div>
+
+  <div class="cards">
+    <div class="card"><div class="label">次日留存</div><div class="value" id="ret1">-</div></div>
+    <div class="card"><div class="label">7 日留存</div><div class="value" id="ret7">-</div></div>
+    <div class="card"><div class="label">今日会话</div><div class="value" id="sessions">-</div></div>
+    <div class="card"><div class="label">新增设备</div><div class="value" id="newToday">-</div></div>
   </div>
 
   <div class="panel">
@@ -195,13 +263,27 @@ function adminPage() {
   </div>
 
   <div class="panel">
-    <h2>部件使用 · 今日</h2>
-    <div id="wToday"><div class="empty">暂无数据</div></div>
+    <h2>留存曲线 · 近 7 天前用户今天还在用的比例</h2>
+    <div class="ret" id="retChart"></div>
   </div>
 
-  <div class="panel">
-    <h2>部件使用 · 近 7 天</h2>
-    <div id="w7d"><div class="empty">暂无数据</div></div>
+  <div class="grid2">
+    <div class="panel">
+      <h2>部件使用 · 今日</h2>
+      <div id="wToday"><div class="empty">暂无数据</div></div>
+    </div>
+    <div class="panel">
+      <h2>部件渗透率 · 今日</h2>
+      <div id="pToday"><div class="empty">暂无数据</div></div>
+    </div>
+    <div class="panel">
+      <h2>部件使用 · 近 7 天</h2>
+      <div id="w7d"><div class="empty">暂无数据</div></div>
+    </div>
+    <div class="panel">
+      <h2>版本分布 · 近 30 天</h2>
+      <div id="ver"><div class="empty">暂无数据</div></div>
+    </div>
   </div>
 
   <p class="foot">仅统计匿名设备数与部件点击次数，不收集内容与账号</p>
@@ -210,14 +292,17 @@ function adminPage() {
   var TOKEN = new URLSearchParams(location.search).get('token') || '';
   var NAMES = ${JSON.stringify(WIDGET_NAMES)};
 
-  function renderRank(box, rows) {
+  function name(k) { return NAMES[k] || k; }
+
+  function renderRank(box, rows, extra) {
     if (!rows || !rows.length) { box.innerHTML = '<div class="empty">暂无数据</div>'; return; }
     var max = Math.max.apply(null, rows.map(function (r) { return r.n; })) || 1;
     box.innerHTML = rows.map(function (r) {
-      var pct = Math.max(2, Math.round(r.n / max * 100));
-      return '<div class="row"><span class="name">' + (NAMES[r.widget] || r.widget) + '</span>'
-        + '<span class="track"><span class="fill" style="width:' + pct + '%"></span></span>'
-        + '<span class="num">' + r.n + '</span></div>';
+      var p = Math.max(2, Math.round(r.n / max * 100));
+      var tail = extra ? extra(r) : '';
+      return '<div class="row"><span class="name">' + name(r.widget || r.version) + '</span>'
+        + '<span class="track"><span class="fill" style="width:' + p + '%"></span></span>'
+        + '<span class="num">' + r.n + tail + '</span></div>';
     }).join('');
   }
 
@@ -225,16 +310,22 @@ function adminPage() {
     .then(function (r) { return r.json(); })
     .then(function (d) {
       if (!d.ok) throw new Error(d.error || '加载失败');
-      document.getElementById('sub').textContent = '统计日期 ' + d.date + '（东八区） · 今日会话 ' + d.sessionsToday;
+      document.getElementById('sub').textContent = '统计日期 ' + d.date + '（东八区）';
       document.getElementById('today').textContent = d.today;
       document.getElementById('yesterday').textContent = d.yesterday;
       document.getElementById('avg7').textContent = d.avg7;
       document.getElementById('total').textContent = d.total;
+      document.getElementById('newToday').textContent = d.newToday;
+      document.getElementById('sessions').textContent = d.sessionsToday;
+      document.getElementById('newHint').textContent = '新增 ' + d.newToday;
+
+      var r1 = (d.retention || [])[0], r7 = (d.retention || [])[6];
+      document.getElementById('ret1').textContent = (r1 ? r1.rate : 0) + '%';
+      document.getElementById('ret7').textContent = (r7 ? r7.rate : 0) + '%';
 
       var days = d.days || [];
       var max = Math.max.apply(null, days.map(function (x) { return x.n; }).concat([1]));
-      var chart = document.getElementById('chart');
-      chart.innerHTML = days.map(function (x) {
+      document.getElementById('chart').innerHTML = days.map(function (x) {
         var h = Math.max(2, Math.round(x.n / max * 100));
         return '<div class="bar" style="height:' + h + '%" title="' + x.date + '：' + x.n + '"><span>' + x.date.slice(5) + '</span></div>';
       }).join('') || '<div class="empty">暂无数据</div>';
@@ -243,8 +334,20 @@ function adminPage() {
         document.getElementById('axisEnd').textContent = days[days.length - 1].date;
       }
 
+      var ret = d.retention || [];
+      var maxRate = Math.max.apply(null, ret.map(function (x) { return x.rate; }).concat([1]));
+      document.getElementById('retChart').innerHTML = ret.length ? ret.map(function (x) {
+        var h = Math.max(2, Math.round(x.rate / maxRate * 100));
+        return '<div class="b" style="height:' + h + '%" title="' + x.offset + ' 天前设备 ' + x.base + ' 台，今天回来 ' + x.kept + ' 台">'
+          + '<em>' + x.rate + '%</em><span>' + x.offset + 'd</span></div>';
+      }).join('') : '<div class="empty">暂无数据</div>';
+
       renderRank(document.getElementById('wToday'), d.widgetsToday);
       renderRank(document.getElementById('w7d'), d.widgets7d);
+      renderRank(document.getElementById('pToday'), d.penetration, function (r) {
+        return '<small>' + r.rate + '%</small>';
+      });
+      renderRank(document.getElementById('ver'), d.versions30d);
     })
     .catch(function (e) {
       document.getElementById('sub').textContent = '加载失败：' + e.message + '（检查 token）';
@@ -273,7 +376,7 @@ export default {
     if (url.pathname === '/api/usage' && request.method === 'POST') return handleUsage(request, env);
     if (url.pathname === '/api/stats' && request.method === 'GET') return handleStats(env, url);
     if (url.pathname === '/admin' && request.method === 'GET') return handleAdmin(env, url);
-    if (url.pathname === '/' ) {
+    if (url.pathname === '/') {
       return new Response('usage endpoint ok', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     }
     return new Response('Not found', { status: 404 });

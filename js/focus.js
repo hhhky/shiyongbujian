@@ -339,6 +339,7 @@ function setFocusMode(mode) {
   updateFocusModeUI();
   updateFocusTimerDisplay();
   saveFocusTimerState();
+  syncFocusNotification(false);
 }
 
 function updateFocusModeUI() {
@@ -387,6 +388,18 @@ async function toggleFocusTimer() {
   await startFocusTimer();
 }
 
+// 把番茄钟结束提醒同步到系统通知栏；暂停 / 重置 / 换模式时取消
+function syncFocusNotification(allowPrompt) {
+  if (typeof JwkzNotify === 'undefined' || !JwkzNotify.available()) return;
+  if (focusTimer.running && focusTimer.mode === 'down' && focusTimer.targetSec > 0) {
+    var remain = Math.max(0, focusTimer.targetSec - focusElapsed());
+    var task = focusTaskById(focusTimer.taskId);
+    if (remain > 0) JwkzNotify.scheduleFocusEnd(remain, task ? task.name : '', allowPrompt === true);
+  } else {
+    JwkzNotify.cancelFocus();
+  }
+}
+
 async function startFocusTimer() {
   if (!focusSelectedTaskId) { toast('请先选择或新建一个任务'); return; }
   var task = focusTaskById(focusSelectedTaskId);
@@ -405,6 +418,7 @@ async function startFocusTimer() {
   var btn = document.getElementById('focus-start-btn');
   if (btn) btn.textContent = '暂停';
   unlockFocusAudio();
+  syncFocusNotification(true);
 }
 
 function pauseFocusTimer() {
@@ -424,6 +438,7 @@ function pauseFocusTimer() {
   renderFocusTasks();
   var btn = document.getElementById('focus-start-btn');
   if (btn) btn.textContent = '继续';
+  syncFocusNotification(false);
 }
 
 async function stopFocusTimer(save) {
@@ -469,6 +484,7 @@ function resetFocusTimer() {
   var btn = document.getElementById('focus-start-btn');
   if (btn) btn.textContent = '开始';
   renderFocusTasks();
+  syncFocusNotification(false);
 }
 
 function startFocusTicker() {
@@ -618,9 +634,11 @@ function restoreFocusTimer() {
       } else if (focusTimer.mode === 'up' && elapsed > 12 * 3600) {
         // 正计时超过 12 小时基本是忘了点结束，交给用户判断
         startFocusTicker();
+        syncFocusNotification(false);
         setTimeout(function() { confirmAbandonLongTimer(elapsed); }, 600);
       } else {
         startFocusTicker();
+        syncFocusNotification(false);
         setTimeout(function() { toast('已恢复上次计时，已专注 ' + formatFocusDuration(Math.round(focusElapsed()))); }, 600);
       }
     }

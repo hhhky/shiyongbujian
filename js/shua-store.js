@@ -6,7 +6,7 @@
   'use strict';
 
   const DB_NAME = 'ReviewAppDB';
-  const DB_VERSION = (typeof window.__DB_VERSION === 'number') ? window.__DB_VERSION : 8;
+  const DB_VERSION = (typeof window.__DB_VERSION === 'number') ? window.__DB_VERSION : 9;
   const SESSION_KEY = 'shua-session';
   const RECORD_LIMIT = 6000;
 
@@ -138,6 +138,9 @@
           tx.onerror = function () { db.close(); reject(tx.error); };
         });
       });
+    }).then(function (r) {
+      // 题库删掉后，队列里属于它的复习项一并清掉
+      return reviewRemoveByBank(id).then(function () { return r; });
     });
   }
 
@@ -220,6 +223,95 @@
         return op('shua_flags', 'readwrite', function (s) { return s.delete(key); });
       }
       return op('shua_flags', 'readwrite', function (s) { return s.put(item); });
+    });
+  }
+
+  // ── 间隔重复复习队列 ──────────────────────
+  // { qid, bankId, stage, dueAt, addedAt, lastAt, lastResult, reps, lapses }
+  // 答对升一阶，间隔按 REVIEW_STEPS 递增；答错回到第 0 阶，10 分钟后再来
+  const REVIEW_STEPS = [0, 1, 2, 4, 7, 15, 30, 60];
+  const DAY_MS = 86400000;
+  const RELEARN_MS = 10 * 60 * 1000;
+
+  function getReviewList() {
+    return getAll('shua_review');
+  }
+
+  function getReviewItem(qid) {
+    return op('shua_review', 'readonly', function (s) { return s.get(Number(qid)); }).then(function (v) { return v || null; });
+  }
+
+  // 进队列：已存在时 reset 才重置到第 0 阶，否则保留原排期
+  function reviewAdd(qid, bankId, reset) {
+    const key = Number(qid);
+    return getReviewItem(key).then(function (cur) {
+      if (cur) {
+        if (!reset) return cur;
+        cur.stage = 0;
+        cur.dueAt = Date.now();
+        cur.lapses = (cur.lapses || 0) + 1;
+        return op('shua_review', 'readwrite', function (s) { return s.put(cur); }).then(function () { return cur; });
+      }
+      const item = {
+        qid: key,
+        bankId: Number(bankId) || 0,
+        stage: 0,
+        dueAt: Date.now(),
+        addedAt: Date.now(),
+        lastAt: null,
+        lastResult: null,
+        reps: 0,
+        lapses: 0
+      };
+      return op('shua_review', 'readwrite', function (s) { return s.put(item); }).then(function () { return item; });
+    });
+  }
+
+  function reviewRemove(qid) {
+    return op('shua_review', 'readwrite', function (s) { return s.delete(Number(qid)); });
+  }
+
+  function reviewAnswer(qid, correct) {
+    const key = Number(qid);
+    return getReviewItem(key).then(function (cur) {
+      if (!cur) return null;
+      const now = Date.now();
+      cur.reps = (cur.reps || 0) + 1;
+      cur.lastAt = now;
+      cur.lastResult = !!correct;
+      if (correct) {
+        cur.stage = Math.min((cur.stage || 0) + 1, REVIEW_STEPS.length - 1);
+        cur.dueAt = now + REVIEW_STEPS[cur.stage] * DAY_MS;
+      } else {
+        cur.stage = 0;
+        cur.dueAt = now + RELEARN_MS;
+        cur.lapses = (cur.lapses || 0) + 1;
+      }
+      return op('shua_review', 'readwrite', function (s) { return s.put(cur); }).then(function () { return cur; });
+    });
+  }
+
+  function reviewDueCount(now) {
+    const t = now || Date.now();
+    return getReviewList().then(function (list) {
+      return list.filter(function (r) { return r.dueAt <= t; }).length;
+    });
+  }
+
+  function reviewRemoveByBank(bankId) {
+    const id = Number(bankId);
+    return getReviewList().then(function (list) {
+      const targets = list.filter(function (r) { return r.bankId === id; });
+      if (!targets.length) return 0;
+      return openDBReq().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          const tx = db.transaction('shua_review', 'readwrite');
+          const s = tx.objectStore('shua_review');
+          targets.forEach(function (r) { s.delete(r.qid); });
+          tx.oncomplete = function () { db.close(); resolve(targets.length); };
+          tx.onerror = function () { db.close(); reject(tx.error); };
+        });
+      });
     });
   }
 
@@ -424,7 +516,7 @@
   function exportAll() {
     return Promise.all([
       getBanks(), getAll('shua_questions'), getRecords(),
-      getAll('shua_flags'), getGroups(), getStudyTime()
+      getAll('shua_flags'), getGroups(), getStudyTime(), getReviewList()
     ]).then(function (res) {
       return JSON.stringify({
         app: 'shiyongbujian-shua',
@@ -435,7 +527,8 @@
         records: res[2],
         flags: res[3],
         groups: res[4],
-        time: res[5]
+        time: res[5],
+        review: res[6]
       });
     });
   }
@@ -447,7 +540,7 @@
     return openDBReq().then(function (db) {
       return new Promise(function (resolve, reject) {
         const tx = db.transaction(
-          ['shua_banks', 'shua_questions', 'shua_records', 'shua_flags', 'shua_groups', 'shua_time'],
+          ['shua_banks', 'shua_questions', 'shua_records', 'shua_flags', 'shua_groups', 'shua_time', 'shua_review'],
           'readwrite'
         );
         const stores = {
@@ -456,7 +549,8 @@
           records: tx.objectStore('shua_records'),
           flags: tx.objectStore('shua_flags'),
           groups: tx.objectStore('shua_groups'),
-          time: tx.objectStore('shua_time')
+          time: tx.objectStore('shua_time'),
+          review: tx.objectStore('shua_review')
         };
         Object.keys(stores).forEach(function (k) { stores[k].clear(); });
         (data.banks || []).forEach(function (x) { stores.banks.put(x); });
@@ -465,6 +559,7 @@
         (data.flags || []).forEach(function (x) { stores.flags.put(x); });
         (data.groups || []).forEach(function (x) { stores.groups.put(x); });
         (data.time || []).forEach(function (x) { stores.time.put(x); });
+        (data.review || []).forEach(function (x) { stores.review.put(x); });
         tx.oncomplete = function () { db.close(); resolve({ banks: (data.banks || []).length }); };
         tx.onerror = function () { db.close(); reject(tx.error); };
         tx.onabort = function () { db.close(); reject(new Error('导入失败')); };
@@ -498,6 +593,8 @@
     getRecords, getRecordsByBank, addRecord,
     deleteRecordsByBank, deleteAllRecords,
     getFlags, getFlag, setFlag,
+    getReviewList, getReviewItem, reviewAdd, reviewRemove, reviewAnswer, reviewDueCount, reviewRemoveByBank,
+    REVIEW_STEPS,
     getGroups, addGroup, updateGroup, removeGroup,
     addStudySeconds, getStudyTime,
     exportAll, importAll,

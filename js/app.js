@@ -14,7 +14,7 @@ const COLORS = [
   '#3b82f6','#60a5fa','#6366f1','#8b5cf6','#7c3aed','#6d28d9'
 ];
 
-const APP_VERSION = '1.3.1';
+const APP_VERSION = '1.3.2';
 let selectedColor = COLORS[0];
 let selectedFile = null;
 let selectedUploadCat = null;
@@ -60,10 +60,11 @@ const WIDGETS = [
     ]
   },
   {
-    id: 'shua', name: '刷题', icon: WIDGET_ICONS.quizzes, desc: '导入题库，五种模式离线刷题', color: '#8b5cf6',
+    id: 'shua', name: '刷题', icon: WIDGET_ICONS.quizzes, desc: '导入题库，多模式刷题与间隔复习', color: '#8b5cf6',
     tabs: [
       { id: 'shua-banks', name: '题库', shortName: '题库', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5.5A2.5 2.5 0 016.5 3H19v15H6.5A2.5 2.5 0 004 20.5V5.5z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 18.5A2.5 2.5 0 016.5 16H19"/>' },
       { id: 'shua-study', name: '刷题', shortName: '刷题', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 20h9"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>' },
+      { id: 'shua-review', name: '复习', shortName: '复习', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 2l4 4-4 4"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 11v-1a4 4 0 014-4h14"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 22l-4-4 4-4"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 13v1a4 4 0 01-4 4H3"/>' },
       { id: 'shua-wrong', name: '错题', shortName: '错题', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 21V4"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 4h11l-1.6 3.5L16 11H5"/>' },
       { id: 'shua-stats', name: '统计', shortName: '统计', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 20h16"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20v-6M12 20v-9M17 20v-4"/>' }
     ]
@@ -97,6 +98,7 @@ let editingMemoId = null;
 let memoFilter = 'all'; // all | linked | due
 let memoDueCount = 0;      // 已到提醒时间（含已处理）
 let memoUnfiredCount = 0;  // 其中还没弹过窗的
+let shuaDueCount = 0;      // 刷题复习队列里今天到期的题数
 let memoRemindShown = [];  // 当前弹窗里展示了 id，关闭时统一标记已提醒
 let workflowModalMode = null;
 let editingNodeId = null;
@@ -117,7 +119,9 @@ function renderWidgets() {
   var filesCount = 0;
   grid.innerHTML = WIDGETS.map(function(w) {
     var dueBadge = (w.id === 'memo' && memoUnfiredCount > 0)
-      ? '<span class="widget-due-badge">' + memoUnfiredCount + '</span>' : '';
+      ? '<span class="widget-due-badge">' + memoUnfiredCount + '</span>'
+      : ((w.id === 'shua' && shuaDueCount > 0)
+        ? '<span class="widget-due-badge">' + shuaDueCount + '</span>' : '');
     return `<div onclick="enterWidget('${w.id}')" class="widget-card-outer rounded-[24px] p-4 cursor-pointer card-hover">
       ${dueBadge}
       <div class="widget-icon-wrap mb-2">${w.icon}</div>
@@ -130,6 +134,7 @@ function renderWidgets() {
 function enterWidget(id) {
   currentWidget = id;
   currentAboutItem = null;
+  if (typeof usageCountWidget === 'function') usageCountWidget(id);
   var w = WIDGETS.find(function(x){ return x.id === id; });
   if (!w) return;
 
@@ -457,6 +462,12 @@ function updateThemeSelection() {
 
 // 各版本的更新内容：版本页展示当前安装版本对应的条目
 var APP_CHANGELOG = {
+  '1.3.2': [
+    '刷题新增「复习」标签：答错的题自动进入间隔复习队列，按 1/2/4/7/15/30/60 天排期，答错回到 10 分钟后再练',
+    '首页刷题卡片显示今日待复习数量，复习页可查看队列、提前复习与移出',
+    '支持系统通知提醒：备忘到点、复习到期、番茄钟结束都会在通知栏提醒',
+    '通知权限在首次使用相关功能时申请，不想要可在系统设置中关闭'
+  ],
   '1.3.1': [
     '软件正式更名为「卷王课桌」',
     '移除自定义背景图功能，修复暗黑主题文字看不清的问题，并更名为「曜石黑」',
@@ -621,6 +632,10 @@ async function init() {
   // 清掉旧版本可能留下的背景图数据，再检查备忘到期提醒
   if (typeof cleanupLegacyBackground === 'function') await cleanupLegacyBackground();
   if (typeof checkMemoReminders === 'function') checkMemoReminders();
+  syncMemoNotifications(false);
+  if (typeof refreshShuaReviewBadge === 'function') refreshShuaReviewBadge();
+  // 匿名使用统计：地址来自远程公告，未配置时不发任何请求
+  if (typeof usageInit === 'function') usageInit();
 }
 
 async function refreshAll() {
@@ -1585,6 +1600,7 @@ async function toggleMemoDone(id, done) {
   if (done === true && memoDoneView === 'hide') toast('已完成，已按设置隐藏');
   await renderMemos();
   if (typeof refreshMemoReminders === 'function') await refreshMemoReminders();
+  syncMemoNotifications(false);
   var activePage = document.querySelector('.page.active');
   if (activePage && activePage.id === 'page-calendar') renderCalendar();
   var memos = await getMemos();
@@ -1707,6 +1723,11 @@ function updateMemoDueBadge() {
   if (currentWidget === null && typeof renderWidgets === 'function') renderWidgets();
 }
 
+function updateShuaDueBadge(n) {
+  shuaDueCount = typeof n === 'number' ? n : 0;
+  if (currentWidget === null && typeof renderWidgets === 'function') renderWidgets();
+}
+
 async function refreshMemoReminders() {
   try {
     var memos = await getMemos();
@@ -1716,6 +1737,15 @@ async function refreshMemoReminders() {
     memoUnfiredCount = due.filter(function(m) { return !m.remindFiredAt; }).length;
     updateMemoBanner();
     updateMemoDueBadge();
+  } catch (e) { /* 静默 */ }
+}
+
+// 把当前备忘提醒同步成本地通知（仅 App 内生效；allowPrompt 为 true 时才弹系统授权框）
+async function syncMemoNotifications(allowPrompt) {
+  if (typeof JwkzNotify === 'undefined' || !JwkzNotify.available()) return;
+  try {
+    var memos = await getMemos();
+    await JwkzNotify.syncMemos(memos, allowPrompt === true);
   } catch (e) { /* 静默 */ }
 }
 
@@ -1758,6 +1788,7 @@ async function memoRemindDismiss(goto) {
     try { await updateMemo(ids[i], { remindFiredAt: Date.now() }); } catch (e) { /* 忽略单条失败 */ }
   }
   await refreshMemoReminders();
+  syncMemoNotifications(false);
   if (goto) {
     if (currentWidget !== 'memo') enterWidget('memo');
     switchTab('memos');
@@ -1792,6 +1823,7 @@ async function confirmMemo() {
   hideMemoModal();
   await refreshAll();
   if (typeof checkMemoReminders === 'function') checkMemoReminders();
+  syncMemoNotifications(remindOn);
   if (currentWidget === 'schedule' && typeof renderCourseDetail === 'function' && scheduleDetailCourseId) renderCourseDetail();
 }
 
@@ -1800,6 +1832,7 @@ async function deleteMemoById(id) {
   await deleteMemo(id);
   toast('备忘录已删除');
   await refreshAll();
+  syncMemoNotifications(false);
 }
 
 async function cleanupExpiredMemos() {

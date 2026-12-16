@@ -13,6 +13,8 @@ const COLORS = [
   '#22c55e','#10b981','#34d399','#14b8a6','#06b6d4','#22d3ee',
   '#3b82f6','#60a5fa','#6366f1','#8b5cf6','#7c3aed','#6d28d9'
 ];
+
+const APP_VERSION = '1.3.2';
 let selectedColor = COLORS[0];
 let selectedFile = null;
 let selectedUploadCat = null;
@@ -27,9 +29,48 @@ let pinchDist0 = 0;
 let pinchZoom0 = 1;
 
 // ── Widget Registry ────────────────────────
+// 图标统一用内联 SVG：系统 emoji 在不同手机上字体不同，尺寸与造型都不可控。
+// 24×24 线性图标，颜色继承卡片文字色，随主题自动适配。
+const WIDGET_ICON_ATTRS = 'class="widget-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
+const WIDGET_ICONS = {
+  tomato: '<svg ' + WIDGET_ICON_ATTRS + '><circle cx="12" cy="14" r="7"/><path d="M12 7.2c-1.6 0-2.8-.8-3.4-2M12 7.2c1.6 0 2.8-.8 3.4-2M12 7.2V4.4"/></svg>',
+  folder: '<svg ' + WIDGET_ICON_ATTRS + '><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
+  note: '<svg ' + WIDGET_ICON_ATTRS + '><path d="M6 3.5h7L17.5 8v12a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 20V5A1.5 1.5 0 0 1 6 3.5Z"/><path d="M13 3.5V8h4.5"/><path d="M8 12h6M8 15.5h4"/></svg>',
+  brain: '<svg ' + WIDGET_ICON_ATTRS + '><path d="M9.5 3.5a3 3 0 0 0-3 3 2.6 2.6 0 0 0-1.4 4.6A2.9 2.9 0 0 0 6 15.6a3 3 0 0 0 3.5 2.9V3.5Z"/><path d="M14.5 3.5a3 3 0 0 1 3 3 2.6 2.6 0 0 1 1.4 4.6A2.9 2.9 0 0 1 18 15.6a3 3 0 0 1-3.5 2.9V3.5Z"/><path d="M12 6v11"/></svg>',
+  calendar: '<svg ' + WIDGET_ICON_ATTRS + '><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M8 3v3M16 3v3M3 9.5h18"/><path d="M8 13h2M14 13h2M8 17h2M14 17h2"/></svg>',
+  quizzes: '<svg ' + WIDGET_ICON_ATTRS + '><rect x="3.5" y="5" width="12" height="15" rx="3"/><path d="M8 5V4a1.5 1.5 0 0 1 1.5-1.5H18A2.5 2.5 0 0 1 20.5 5v9.5A1.5 1.5 0 0 1 19 16h-1"/><path d="M7.5 10h4M7.5 13.5h2.5"/></svg>',
+  robot: '<svg ' + WIDGET_ICON_ATTRS + '><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V5.5"/><circle cx="12" cy="4" r="1"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/><path d="M9.5 16.5h5"/></svg>'
+};
 const WIDGETS = [
   {
-    id: 'review', name: '资料管理', icon: '📁', desc: '分类管理、上传和预览各类资料', color: '#8b5cf6',
+    id: 'focus', name: '专注', icon: WIDGET_ICONS.tomato, desc: '任务计时、学习时长统计与打卡', color: '#f97316',
+    tabs: [
+      { id: 'pomodoro', name: '计时', shortName: '计时', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>' },
+      { id: 'stats', name: '数据统计', shortName: '统计', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>' },
+      { id: 'focus-calendar', name: '日历', shortName: '日历', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>' },
+      { id: 'focus-data', name: '数据', shortName: '数据', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 1.657 3.582 3 8 3s8-1.343 8-3V7M4 7c0 1.657 3.582 3 8 3s8-1.343 8-3-3.582-3-8-3-8 1.343-8 3zm0 5c0 1.657 3.582 3 8 3s8-1.343 8-3"/>' }
+    ]
+  },
+  {
+    id: 'schedule', name: '课表', icon: WIDGET_ICONS.calendar, desc: '课程表、手动排课与 Excel/CSV 导入', color: '#0ea5e9',
+    tabs: [
+      { id: 'timetable', name: '课程表', shortName: '课表', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>' },
+      { id: 'schedule-import', name: '导入课表', shortName: '导入', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>' },
+      { id: 'schedule-settings', name: '课表设置', shortName: '设置', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>' }
+    ]
+  },
+  {
+    id: 'shua', name: '刷题', icon: WIDGET_ICONS.quizzes, desc: '导入题库，多模式刷题与间隔复习', color: '#8b5cf6',
+    tabs: [
+      { id: 'shua-banks', name: '题库', shortName: '题库', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5.5A2.5 2.5 0 016.5 3H19v15H6.5A2.5 2.5 0 004 20.5V5.5z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 18.5A2.5 2.5 0 016.5 16H19"/>' },
+      { id: 'shua-study', name: '刷题', shortName: '刷题', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 20h9"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>' },
+      { id: 'shua-review', name: '复习', shortName: '复习', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 2l4 4-4 4"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 11v-1a4 4 0 014-4h14"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 22l-4-4 4-4"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 13v1a4 4 0 01-4 4H3"/>' },
+      { id: 'shua-wrong', name: '错题', shortName: '错题', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 21V4"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 4h11l-1.6 3.5L16 11H5"/>' },
+      { id: 'shua-stats', name: '统计', shortName: '统计', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 20h16"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20v-6M12 20v-9M17 20v-4"/>' }
+    ]
+  },
+  {
+    id: 'review', name: '资料管理', icon: WIDGET_ICONS.folder, desc: '分类管理、上传和预览各类资料', color: '#8b5cf6',
     tabs: [
       { id: 'categories', name: '分类管理', shortName: '分类', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>' },
       { id: 'files', name: '资料列表', shortName: '资料', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>' },
@@ -37,51 +78,63 @@ const WIDGETS = [
     ]
   },
   {
-    id: 'memo', name: '备忘录', icon: '📝', desc: '记录待办事项，查看日历', color: '#10b981',
+    id: 'memo', name: '备忘录', icon: WIDGET_ICONS.note, desc: '记录待办事项，查看日历', color: '#10b981',
     tabs: [
-      { id: 'memos', name: '备忘录', shortName: '备忘', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>' },
-      { id: 'calendar', name: '日历', shortName: '日历', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>' }
+      { id: 'calendar', name: '日历', shortName: '日历', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>' },
+      { id: 'memos', name: '备忘', shortName: '备忘', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>' }
     ]
   },
   {
-    id: 'mindmap', name: '思维导图', icon: '🧠', desc: '工作流 + 知识梳理 | 可导出 PNG/JPEG，PDF/Word 需电脑端', color: '#f43f5e',
+    id: 'mindmap', name: '思维导图', icon: WIDGET_ICONS.brain, desc: '工作流 + 知识梳理 | 可导出 PNG/JPEG，PDF/Word 需电脑端', color: '#f43f5e',
     tabs: [
       { id: 'workflows', name: '工作流', shortName: '工作流', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>' },
       { id: 'knowledge', name: '知识导图', shortName: '知识', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>' }
-    ]
-  },
-  {
-    id: 'deepseek', name: 'DeepSeek 思考助手', icon: '🤖', desc: 'AI 对话 · 支持深度推理和 Markdown', color: '#6366f1',
-    tabs: [
-      { id: 'chat', name: 'AI 对话', shortName: '对话', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>' }
     ]
   }
 ];
 let currentWidget = null;
 let currentWorkflowId = null;
 let editingMemoId = null;
+let memoFilter = 'all'; // all | linked | due
+let memoDueCount = 0;      // 已到提醒时间（含已处理）
+let memoUnfiredCount = 0;  // 其中还没弹过窗的
+let shuaDueCount = 0;      // 刷题复习队列里今天到期的题数
+let memoRemindShown = [];  // 当前弹窗里展示了 id，关闭时统一标记已提醒
 let workflowModalMode = null;
 let editingNodeId = null;
 let calendarYear = null;
 let calendarMonth = null;
 let selectedDateStr = null;
 let currentMindmapType = 'workflow';
+let currentAboutItem = null; // 关于页当前打开的二级条目（theme/version/intro/opensource）
 
 function renderWidgets() {
   var grid = document.getElementById('widgets-grid');
   if (!grid) return;
+  // 长按卡片不弹系统菜单（拷贝、分享、搜索等）；只绑一次，卡片内容重绘不受影响
+  if (!grid.dataset.noContextMenu) {
+    grid.dataset.noContextMenu = '1';
+    grid.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+  }
   var filesCount = 0;
   grid.innerHTML = WIDGETS.map(function(w) {
-    return `<div onclick="enterWidget('${w.id}')" class="widget-card-outer rounded-[28px] p-6 cursor-pointer shadow-lg card-hover" style="box-shadow: 0 4px 24px ${w.color}40;">
-      <div class="text-4xl mb-3">${w.icon}</div>
-      <h3 class="font-bold text-white text-base mb-1 drop-shadow">${esc(w.name)}</h3>
-      <p class="text-xs text-white/80">${w.desc}</p>
+    var dueBadge = (w.id === 'memo' && memoUnfiredCount > 0)
+      ? '<span class="widget-due-badge">' + memoUnfiredCount + '</span>'
+      : ((w.id === 'shua' && shuaDueCount > 0)
+        ? '<span class="widget-due-badge">' + shuaDueCount + '</span>' : '');
+    return `<div onclick="enterWidget('${w.id}')" class="widget-card-outer rounded-[24px] p-4 cursor-pointer card-hover">
+      ${dueBadge}
+      <div class="widget-icon-wrap mb-2">${w.icon}</div>
+      <h3 class="font-bold text-[15px] mb-1 leading-snug" style="color: var(--card-text);">${esc(w.name)}</h3>
+      <p class="text-[11px] leading-relaxed widget-card-desc" style="color: var(--card-subtext);">${w.desc}</p>
     </div>`;
   }).join('');
 }
 
 function enterWidget(id) {
   currentWidget = id;
+  currentAboutItem = null;
+  if (typeof usageCountWidget === 'function') usageCountWidget(id);
   var w = WIDGETS.find(function(x){ return x.id === id; });
   if (!w) return;
 
@@ -90,7 +143,10 @@ function enterWidget(id) {
   document.querySelectorAll('.page').forEach(function(p){ p.classList.remove('active'); });
   var firstTabId = w.tabs[0].id;
   var firstPage = document.getElementById('page-' + firstTabId);
-  if (firstPage) firstPage.classList.add('active');
+  if (firstPage) {
+    firstPage.classList.add('active');
+    animatePageIn(firstPage, true);
+  }
 
   // Header
   document.getElementById('header-back-btn').classList.remove('hidden');
@@ -100,6 +156,9 @@ function enterWidget(id) {
   // Bottom nav
   document.getElementById('bottom-nav').classList.remove('hidden');
   document.querySelector('.main-content').classList.add('has-nav');
+
+  // Hide home switch bar
+  document.getElementById('home-switch-bar').style.display = 'none';
 
   // Sidebar: show back link + widget nav
   document.getElementById('sidebar-back-btn').classList.remove('hidden');
@@ -113,34 +172,417 @@ function enterWidget(id) {
   if (id === 'review') renderColorPicker();
   if (id === 'memo') { var now = new Date(); calendarYear = now.getFullYear(); calendarMonth = now.getMonth(); selectedDateStr = null; }
   if (id === 'mindmap') { currentWorkflowId = null; currentMindmapType = 'workflow'; backToWorkflowsList(true); }
-  if (id === 'deepseek' && typeof initChat === 'function') initChat();
+  if (id === 'focus' && typeof initFocus === 'function') initFocus();
+  if (id === 'schedule' && typeof initSchedule === 'function') initSchedule();
+  if (id === 'shua' && typeof initShua === 'function') initShua();
 }
 
 function goHome() {
   currentWidget = null;
   currentWorkflowId = null;
+  currentAboutItem = null;
 
   // Hide widget pages, show home
   document.querySelectorAll('.page').forEach(function(p){ p.classList.remove('active'); });
   document.getElementById('page-home').classList.add('active');
+  animatePageIn(document.getElementById('page-home'), false);
+  switchHomeTab('widgets'); // reset to widgets tab
 
   // Header
   document.getElementById('header-back-btn').classList.add('hidden');
-  document.getElementById('header-title').textContent = '实用部件';
+  document.getElementById('header-title').textContent = '卷王课桌';
+  document.getElementById('header-badge').style.display = '';
   updateHomeBadge();
 
   // Bottom nav
   document.getElementById('bottom-nav').classList.add('hidden');
   document.querySelector('.main-content').classList.remove('has-nav');
 
+  // Show home switch bar
+  document.getElementById('home-switch-bar').style.display = '';
+
   // Sidebar
   document.getElementById('sidebar-back-btn').classList.add('hidden');
+  document.getElementById('sidebar-back-label').textContent = '卷王课桌';
   document.getElementById('sidebar-footer').classList.add('hidden');
   document.getElementById('sidebar-tabs-container').innerHTML = '';
   document.getElementById('bottom-nav-tabs-container').innerHTML = '';
 
   closePreview();
   renderWidgets();
+}
+
+// ── 系统返回键（Android / 鸿蒙）─────────────
+// 由原生 MainActivity 通过 evaluateJavascript 同步调用：
+// 返回 true 表示已在 App 内处理（留在当前页面），false 表示已在首页、交给系统退出。
+function androidBackCloseOverlay() {
+  var overlays = [
+    ['preview-overlay', 'closePreview'],
+    ['category-modal', 'hideCategoryModal'],
+    ['memo-modal', 'hideMemoModal'],
+    ['workflow-modal', 'hideWorkflowModal'],
+    ['focus-task-modal', 'hideFocusTaskModal'],
+    ['focus-settings-modal', 'hideFocusSettings'],
+    ['focus-manual-modal', 'hideFocusManualModal'],
+    ['shua-import-guide-modal', 'shuaCloseImportGuide'],
+    ['shua-group-modal', 'shuaCloseGroupManager'],
+    ['shua-editor-modal', 'shuaCloseEditor'],
+    ['shua-data-modal', 'shuaCloseDataModal'],
+    ['memo-remind-modal', 'memoRemindDismiss'],
+    ['focus-goal-modal', 'hideFocusGoalModal'],
+    ['shua-records-modal', 'shuaCloseDeleteRecords'],
+    ['shua-detail-modal', 'shuaCloseDetail'],
+    ['shua-rename-modal', 'shuaCancelRename'],
+    ['shua-bank-menu-modal', 'shuaCloseBankMenu'],
+    ['shua-import-modal', 'shuaCloseImport'],
+    ['shua-setup-modal', 'shuaCloseSetup'],
+    ['shua-sheet-modal', 'shuaCloseSheet']
+  ];
+  for (var i = 0; i < overlays.length; i++) {
+    var el = document.getElementById(overlays[i][0]);
+    var close = window[overlays[i][1]];
+    // 关闭函数可能定义在 focus.js，未加载时跳过该项，不影响其它层
+    if (el && !el.classList.contains('hidden') && typeof close === 'function') {
+      close();
+      return true;
+    }
+  }
+  return false;
+}
+
+function handleAndroidBack() {
+  // 1. 公告弹窗：有就关掉，不因返回键直接退出 App
+  var ann = document.getElementById('announce-mask');
+  if (ann) {
+    var annBtn = ann.querySelector('.announce-secondary') || ann.querySelector('.announce-primary');
+    if (annBtn) annBtn.click();
+    return true;
+  }
+  // 2. 打开着的浮层 / 弹窗
+  if (androidBackCloseOverlay()) return true;
+  // 3. 思维导图：具体导图退回导图列表
+  if (currentWidget === 'mindmap' && currentWorkflowId) {
+    backToWorkflowsList();
+    return true;
+  }
+  // 4. 部件内页退回首页
+  if (currentWidget) { goHome(); return true; }
+  // 5. 关于二级页退回关于首页
+  if (currentAboutItem) { backToAbout(); return true; }
+  // 6. 首页的「关于」页退回「部件」页
+  var aboutPage = document.getElementById('page-about');
+  if (aboutPage && aboutPage.classList.contains('active')) { switchHomeTab('widgets'); return true; }
+  // 7. 已经在首页，交给系统退出
+  return false;
+}
+
+// ── 关于页：条目入口与二级页 ──────────────────
+var ABOUT_ITEMS = [
+  { id: 'theme', name: '主题样式', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"/>' },
+  { id: 'version', name: '版本更新', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>' },
+  { id: 'intro', name: '介绍', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>' }
+];
+
+// 顶部 / 侧边栏返回按钮：关于二级页回关于首页，其余回首页
+function goBack() {
+  if (currentAboutItem) { backToAbout(); return; }
+  goHome();
+}
+
+function gotoAboutItem(item) {
+  var found = ABOUT_ITEMS.find(function(x){ return x.id === item; });
+  if (!found) return;
+  currentAboutItem = item;
+
+  document.querySelectorAll('.page').forEach(function(p){ p.classList.remove('active'); });
+  var page = document.getElementById('page-about-' + item);
+  if (page) page.classList.add('active');
+
+  // Header
+  document.getElementById('header-back-btn').classList.remove('hidden');
+  document.getElementById('header-title').textContent = found.name;
+  document.getElementById('header-badge').style.display = 'none';
+
+  // Bottom nav / 首页切换栏
+  document.getElementById('bottom-nav').classList.add('hidden');
+  document.querySelector('.main-content').classList.remove('has-nav');
+  document.getElementById('home-switch-bar').style.display = 'none';
+
+  // Sidebar：显示关于条目导航
+  document.getElementById('sidebar-back-btn').classList.remove('hidden');
+  document.getElementById('sidebar-back-label').textContent = '关于';
+  document.getElementById('sidebar-footer').classList.add('hidden');
+  renderAboutSidebar(item);
+  document.getElementById('bottom-nav-tabs-container').innerHTML = '';
+
+  updateAboutVersion();
+  updateThemeSelection();
+  // 打开版本页时自动检查一次，有新版本直接展示更新内容
+  if (item === 'version' && typeof checkVersionPage === 'function') setTimeout(checkVersionPage, 120);
+}
+
+function backToAbout() {
+  currentAboutItem = null;
+
+  document.querySelectorAll('.page').forEach(function(p){ p.classList.remove('active'); });
+  document.getElementById('page-about').classList.add('active');
+
+  // Header
+  document.getElementById('header-back-btn').classList.add('hidden');
+  document.getElementById('header-title').textContent = '卷王课桌';
+  document.getElementById('header-badge').style.display = '';
+  updateHomeBadge();
+
+  // 恢复首页切换栏
+  document.getElementById('home-switch-bar').style.display = '';
+
+  // Sidebar
+  document.getElementById('sidebar-back-btn').classList.add('hidden');
+  document.getElementById('sidebar-back-label').textContent = '卷王课桌';
+  document.getElementById('sidebar-footer').classList.add('hidden');
+  document.getElementById('sidebar-tabs-container').innerHTML = '';
+  document.getElementById('bottom-nav-tabs-container').innerHTML = '';
+
+  switchHomeTab('about');
+}
+
+function renderAboutSidebar(active) {
+  var container = document.getElementById('sidebar-tabs-container');
+  if (!container) return;
+  container.innerHTML = ABOUT_ITEMS.map(function(t){
+    return '<button onclick="gotoAboutItem(\'' + t.id + '\')" class="sidebar-tab flex items-center gap-3 px-3 py-2.5 rounded-[20px] text-sm ' + (t.id === active ? 'active font-semibold' : 'font-medium text-gray-500') + '" data-tab="' + t.id + '">'
+      + '<svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">' + t.svg + '</svg>'
+      + '<span class="hidden lg:inline">' + esc(t.name) + '</span>'
+    + '</button>';
+  }).join('');
+}
+
+function switchHomeTab(tab) {
+  var widgetsBtn = document.getElementById('home-switch-widgets');
+  var aboutBtn = document.getElementById('home-switch-about');
+  var aiBtn = document.getElementById('home-switch-ai');
+  var homePage = document.getElementById('page-home');
+  var aboutPage = document.getElementById('page-about');
+
+  // AI 小助手目前只作为一级入口占位，点击只弹测试提示
+  if (tab === 'ai') {
+    showAiBetaModal();
+    return;
+  }
+
+  if (aiBtn) {
+    aiBtn.style.background = 'transparent';
+    aiBtn.style.color = 'var(--text-secondary)';
+    aiBtn.style.fontWeight = '500';
+  }
+
+  if (tab === 'about') {
+    homePage.classList.remove('active');
+    aboutPage.classList.add('active');
+    animatePageIn(aboutPage, true);
+    widgetsBtn.style.background = 'transparent';
+    widgetsBtn.style.color = 'var(--text-tertiary)';
+    widgetsBtn.style.fontWeight = '500';
+    aboutBtn.style.background = 'rgba(0,0,0,0.06)';
+    aboutBtn.style.color = 'var(--text-primary)';
+    aboutBtn.style.fontWeight = '600';
+    updateAboutVersion();
+    updateThemeSelection();
+  } else {
+    aboutPage.classList.remove('active');
+    homePage.classList.add('active');
+    animatePageIn(homePage, false);
+    aboutBtn.style.background = 'transparent';
+    aboutBtn.style.color = 'var(--text-tertiary)';
+    aboutBtn.style.fontWeight = '500';
+    widgetsBtn.style.background = 'rgba(0,0,0,0.06)';
+    widgetsBtn.style.color = 'var(--text-primary)';
+    widgetsBtn.style.fontWeight = '600';
+  }
+}
+
+function showAiBetaModal() {
+  var mask = document.getElementById('ai-beta-modal');
+  if (!mask) return;
+  mask.classList.remove('hidden');
+  mask.classList.add('flex');
+}
+
+function hideAiBetaModal() {
+  var mask = document.getElementById('ai-beta-modal');
+  if (!mask) return;
+  mask.classList.add('hidden');
+  mask.classList.remove('flex');
+}
+
+// 自定义背景图功能已移除：启动时清掉旧版本留下的图片与标记
+async function cleanupLegacyBackground() {
+  document.documentElement.removeAttribute("data-custom-bg");
+  try {
+    var asset = await getAppAsset("bg");
+    if (asset) await deleteAppAsset("bg");
+  } catch (e) { /* 旧数据不存在或删除失败都不影响启动 */ }
+}
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  localStorage.setItem('app-theme', theme);
+  var colors = { glass: '#edeff4', white: '#ffffff', dark: '#1c1c1e', warm: '#fdf7f0', sky: '#eaf6ff', grass: '#eefaf0', cherry: '#fff2f7' };
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', colors[theme] || '#e5e5ea');
+  // 系统栏（状态栏/导航栏）图标黑白与底色跟随主题
+  if (typeof window.syncSystemBars === 'function') window.syncSystemBars(theme);
+  updateThemeSelection();
+  // 统计页图表、计时环与任务/日历列表都依赖强调色，切主题后重绘
+  if (currentWidget === 'focus') {
+    if (typeof renderStats === 'function') setTimeout(renderStats, 60);
+    if (typeof updateFocusModeUI === 'function') updateFocusModeUI();
+    if (typeof updateFocusTimerDisplay === 'function') updateFocusTimerDisplay();
+    if (typeof renderFocusTasks === 'function') renderFocusTasks();
+    if (typeof renderFocusCalendar === 'function') renderFocusCalendar();
+  }
+}
+
+function updateThemeSelection() {
+  var current = document.documentElement.getAttribute('data-theme') || 'glass';
+  ['glass', 'white', 'dark', 'warm', 'sky', 'grass', 'cherry'].forEach(function(t) {
+    var opt = document.getElementById('theme-opt-' + t);
+    if (opt) {
+      var active = current === t;
+      opt.style.borderColor = active ? 'var(--text-primary)' : 'transparent';
+      opt.style.boxShadow = active ? '0 0 0 1px var(--text-primary)' : 'none';
+    }
+  });
+  // 关于首页条目上显示当前主题
+  var entry = document.getElementById('about-theme-entry');
+  if (entry) {
+    var names = { glass: '玻璃 · iOS 风格', white: '白色 · 清爽纯白', dark: '曜石黑 · 深邃护眼', warm: '暖色调 · 米杏暖光', sky: '天空蓝 · 清透晴空', grass: '青草绿 · 清新草甸', cherry: '樱花粉 · 柔和樱色' };
+    entry.textContent = names[current] || names.glass;
+  }
+}
+
+// 各版本的更新内容：版本页展示当前安装版本对应的条目
+var APP_CHANGELOG = {
+  '1.3.2': [
+    '刷题新增「复习」标签：答错的题自动进入间隔复习队列，按 1/2/4/7/15/30/60 天排期，答错回到 10 分钟后再练',
+    '首页刷题卡片显示今日待复习数量，复习页可查看队列、提前复习与移出',
+    '支持系统通知提醒：备忘到点、复习到期、番茄钟结束都会在通知栏提醒',
+    '通知权限在首次使用相关功能时申请，不想要可在系统设置中关闭'
+  ],
+  '1.3.1': [
+    '软件正式更名为「卷王课桌」',
+    '移除自定义背景图功能，修复暗黑主题文字看不清的问题，并更名为「曜石黑」',
+    '关于页移除「开源」入口',
+    '移除匿名使用统计开关及相关代码，App 不再包含任何统计上报逻辑',
+    '刷题热力图改为与专注页一致的月历画布视图，可按月切换'
+  ],
+  '1.3.0': [
+    '新增天空蓝、青草绿、樱花粉三套主题，并支持设置自定义背景图',
+    '备忘新增到期提醒：应用内弹窗、首页角标、到期横幅与「已到期」筛选',
+    '专注统计新增目标进度、效率指标、周同比与连续天数、时段洞察、任务洞察',
+    '刷题统计支持按题库批量删除作答记录，删除后自动刷新正确率与错题本',
+    '关于页改为纵向列表，条目更易点按',
+    '修复刷题模块数据库版本写死导致应用升级后打不开题库的问题'
+  ],
+  '1.2.9': [
+    '刷题支持左右滑动切题、题目详情查看，速刷间隔可在 1–10 秒间调整并暂停',
+    '刷题新增刷题时长、8/16/32 周热力图、每日明细与「当日错题」重刷，测试报告可看分章节正确率',
+    '新增题库组（多库合并刷）、向已有题库追加题目、题目与章节批量编辑、全库搜索',
+    '刷题新增重点标记与 A1/A2/A3/B 亚型筛选',
+    '刷题可直接导入文字型 Word（.docx）与 PDF，并支持全量数据导出与恢复',
+    '下载更新改用更快的加速线路，修复低速线路被误判放弃的问题',
+    '关于页新增「匿名使用统计」开关；统计服务未启用前不会发送任何数据'
+  ],
+  '1.2.8': [
+    '刷题导入前增加说明与豆包提示词，支持直接读取 Excel（.xlsx/.xls）与 CSV',
+    '备忘新增完成勾选：未完成在前、已完成沉底，可切换「已完成淡显 / 隐藏」并记住设置',
+    '备忘按开始日期分组（今天 / 昨天 / 日期），点分组标题可收起展开',
+    '日历改为区间色条：开始到截止跨天显示，跨周自动分段、同周多条堆叠，点色条直接编辑',
+    '日历点某天新建默认是当天任务，备忘页新建默认无截止',
+    '修复未开启自动删除却显示「自动删除」、历史数据误删的问题',
+    '备忘改用深绿渐变主色，子导航调整为「日历 → 备忘」',
+    '所有弹窗统一米白底、黄渐变主按钮与新的升降动画',
+    '新增「暖色调」主题，首页、专注、课表、备忘、刷题等页面整体适配'
+  ],
+  '1.2.7': [
+    '新增「刷题」部件：导入题库后可在本机离线刷题',
+    '支持 JSON、CSV/TSV 与纯文本题库，带解析预览与题型统计',
+    '五种模式：标准、速刷、背题、随机、测试；可按状态、章节、题型筛选',
+    '单选、多选、判断、填空、简答均可作答，即时判分并显示答案解析',
+    '答题卡跳题、收藏与斩题、错题本单独重刷、分库进度统计',
+    '题库与作答记录存本机 IndexedDB，退出后可继续上次进度'
+  ],
+  '1.2.6': [
+    '页面切换加入过渡动画：按标签顺序左右滑动进出，返回时反向',
+    '所有弹窗改为升起式入场，关闭时先收回再消失',
+    '列表与卡片逐条错开淡入，首页部件、分类、资料、备忘录、导图与专注任务均可感知',
+    '系统开启「减少动态效果」时自动关闭全部动画'
+  ],
+  '1.2.4': [
+    '课表星期下方显示具体日期，只有本周的今天会高亮',
+    '课表设置改为逐节自定义上下课时间，可一键按 45 分钟自动排满',
+    '当前时间落在某一节课时，课表对应整行高亮，每半分钟刷新',
+    '课表设置新增「清空当前课表」，二次确认后删除；关联备忘录保留但解除关联',
+    '专注配色改为柿红/珊瑚色，开始按钮使用渐变，暗黑主题改用暖桃与砖红',
+    '修复跨天后课表日期不会自动更新的问题'
+  ],
+  '1.2.3': [
+    '课表设置独立成标签页：开学日期、总周数、每天节数、第一节上课时间、每节时长与课间休息',
+    '按设置自动计算每节课的上下课时间，并显示在课表左侧',
+    '加课弹窗改为与专注「新建任务」一致的底部弹层，自动聚焦输入框',
+    '课程颜色扩充到 20 种，重复导入时优先分配不同颜色',
+    '课表按钮改用青蓝渐变，不再沿用专注的番茄橙',
+    '内嵌浏览器支持通用课表识别：自动读取课表表格、iframe、role=grid 网格与课表数据数组',
+    '网页识别结果在导入前先展示课程清单确认，避免误导入'
+  ],
+  '1.2.2': [
+    '课表改为整块实色卡片，七天完整铺满一个屏幕，不再左右滑动',
+    '支持直接导入教务系统导出的整表（星期为列、节次为行）',
+    '自动识别多段周次与单双周、合并同一门课的不同教师',
+    '导入时自动读取开学日期与总周数',
+    '修复内嵌浏览器地址栏与状态栏重叠，可正常输入网址',
+    '修复教务系统登录被拦：支持 http、普通浏览器 UA、登录弹窗与第三方 Cookie'
+  ],
+  '1.2.1': [
+    '新增课表模块：手动新增/编辑/删除课程，支持星期、节次、周次与单双周',
+    '课程与备忘录双向关联：课程详情可管理笔记，备忘录可筛选并跳转课程',
+    '支持 Excel / CSV 导入课表，自动识别字段，重复课程可覆盖或跳过',
+    '新增课表导入内嵌浏览器框架，预留教务系统 DOM 解析钩子',
+    '课程与关联关系全部本地保存，数据表预留扩展字段'
+  ],
+  '1.2.0': [
+    '全新应用图标，各机型上居中显示一致',
+    '新增「AI 小助手」一级入口，与部件、关于并列；功能仍在测试中',
+    '公告与版本更新拆分：仅旧版本提示升级，版本页单独展示更新内容',
+    '关于页「介绍」内容更新'
+  ],
+  '1.1.28': [
+    '关于页四个条目图标改为线性矢量图标',
+    '专注时长分布新增「今天」和「自定义」时间范围',
+    '暗黑主题下专注页改用低饱和陶土色强调色'
+  ],
+  '1.1.27': [
+    '玻璃主题进一步提透并移除彩色底斑',
+    '按钮新增按压缩放与原生触感反馈',
+    '五个部件图标统一为线性矢量图标'
+  ]
+};
+
+function updateAboutVersion() {
+  var el = document.getElementById('about-version');
+  if (el) el.textContent = 'v' + APP_VERSION;
+  // 关于首页条目上的版本号
+  var entry = document.getElementById('about-version-entry');
+  if (entry) entry.textContent = 'v' + APP_VERSION;
+  renderVersionCurrentNotes();
+}
+
+function renderVersionCurrentNotes() {
+  var box = document.getElementById('version-current-notes');
+  if (!box) return;
+  var notes = APP_CHANGELOG[APP_VERSION] || ['本版本为常规修复与体验优化。'];
+  box.innerHTML = notes.map(function(n) {
+    return '<li style="display:flex;gap:7px;"><span style="color:var(--focus-accent);flex-shrink:0;">·</span><span>' + esc(n) + '</span></li>';
+  }).join('');
 }
 
 function renderSidebarTabs(w) {
@@ -158,7 +600,7 @@ function renderBottomNavTabs(w) {
   var container = document.getElementById('bottom-nav-tabs-container');
   if (!container) return;
   container.innerHTML = w.tabs.map(function(t, i) {
-    return '<button onclick="switchTab(\'' + t.id + '\')" class="nav-tab flex flex-col items-center gap-0.5 py-1 px-4 rounded-[28px] transition-all' + (i === 0 ? ' active' : ' text-gray-400') + '" style="' + (i === 0 ? 'color: #7c3aed;' : '') + '" data-tab="' + t.id + '">'
+    return '<button onclick="switchTab(\'' + t.id + '\')" class="nav-tab flex flex-col items-center gap-0.5 py-1 px-4 rounded-[28px] transition-all' + (i === 0 ? ' active' : ' text-gray-400') + '" style="' + (i === 0 ? 'color: var(--nav-active-color);' : '') + '" data-tab="' + t.id + '">'
       + '<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">' + t.svg + '</svg>'
       + '<span class="text-xs font-medium">' + esc(t.shortName) + '</span>'
     + '</button>';
@@ -174,10 +616,12 @@ function updateHomeBadge() {
 async function init() {
   renderWidgets();
   updateHomeBadge();
+  updateAboutVersion();
+  updateThemeSelection();
   await cleanupExpiredMemos();
   var el;
   el = document.getElementById('header-back-btn'); if (el) el.classList.add('hidden');
-  el = document.getElementById('header-title'); if (el) el.textContent = '实用部件';
+  el = document.getElementById('header-title'); if (el) el.textContent = '卷王课桌';
   el = document.getElementById('bottom-nav'); if (el) el.classList.add('hidden');
   el = document.querySelector('.main-content'); if (el) el.classList.remove('has-nav');
   el = document.getElementById('sidebar-back-btn'); if (el) el.classList.add('hidden');
@@ -185,6 +629,13 @@ async function init() {
   el = document.getElementById('page-home'); if (el) el.classList.add('active');
   if (document.getElementById('sidebar-tabs-container')) document.getElementById('sidebar-tabs-container').innerHTML = '';
   if (document.getElementById('bottom-nav-tabs-container')) document.getElementById('bottom-nav-tabs-container').innerHTML = '';
+  // 清掉旧版本可能留下的背景图数据，再检查备忘到期提醒
+  if (typeof cleanupLegacyBackground === 'function') await cleanupLegacyBackground();
+  if (typeof checkMemoReminders === 'function') checkMemoReminders();
+  syncMemoNotifications(false);
+  if (typeof refreshShuaReviewBadge === 'function') refreshShuaReviewBadge();
+  // 匿名使用统计：地址来自远程公告，未配置时不发任何请求
+  if (typeof usageInit === 'function') usageInit();
 }
 
 async function refreshAll() {
@@ -204,10 +655,12 @@ async function refreshAll() {
   } else if (currentWidget === 'memo') {
     await cleanupExpiredMemos();
     var memos = await getMemos();
+    var undone = memos.filter(function(m) { return !m.done; }).length;
     var badge = document.getElementById('header-badge');
-    if (badge) badge.textContent = memos.length + ' 条备忘';
+    if (badge) badge.textContent = undone + ' 条未完成';
     var sc = document.getElementById('sidebar-footer-text');
     if (sc) sc.textContent = memos.length + ' 条备忘';
+    if (typeof updateMemoDoneViewUI === 'function') updateMemoDoneViewUI();
     renderMemos();
     if (document.getElementById('page-calendar') && document.getElementById('page-calendar').classList.contains('active')) renderCalendar();
   } else if (currentWidget === 'mindmap') {
@@ -218,27 +671,61 @@ async function refreshAll() {
     var sc = document.getElementById('sidebar-footer-text');
     if (sc) sc.textContent = workflows.length + ' 个' + label;
     renderWorkflows();
-  } else if (currentWidget === 'deepseek') {
-    var badge = document.getElementById('header-badge');
-    if (badge) badge.textContent = typeof CONST_DEEPSEEK_MODEL !== 'undefined' && CONST_DEEPSEEK_MODEL === 'deepseek-reasoner' ? 'R1 推理' : 'V3 对话';
-    var sc = document.getElementById('sidebar-footer-text');
-    if (sc) sc.textContent = 'DeepSeek AI';
+  } else if (currentWidget === 'focus') {
+    if (typeof refreshFocus === 'function') await refreshFocus();
+  } else if (currentWidget === 'schedule') {
+    if (typeof refreshSchedule === 'function') await refreshSchedule();
+    var scCount = (typeof scheduleCourses !== 'undefined' && scheduleCourses.length) || 0;
+    var scBadge = document.getElementById('header-badge');
+    if (scBadge) scBadge.textContent = scCount + ' 门课程';
+    var scFoot = document.getElementById('sidebar-footer-text');
+    if (scFoot) scFoot.textContent = scCount + ' 门课程';
+  } else if (currentWidget === 'shua') {
+    if (typeof initShua === 'function') await initShua();
   }
 }
 
 // ── Tab Navigation ────────────────────────
+function tabIndexFor(id) {
+  var w = WIDGETS.find(function(x){ return x.id === currentWidget; });
+  if (!w) return -1;
+  for (var i = 0; i < w.tabs.length; i++) if (w.tabs[i].id === id) return i;
+  return -1;
+}
+
+function animatePageIn(page, forward) {
+  if (!page) return;
+  page.classList.remove('page-in-forward', 'page-in-back');
+  void page.offsetWidth;
+  page.classList.add(forward ? 'page-in-forward' : 'page-in-back');
+  clearTimeout(page.__motionTimer);
+  page.__motionTimer = setTimeout(function() {
+    page.classList.remove('page-in-forward', 'page-in-back');
+  }, 260);
+}
+
 function switchTab(tab) {
   if (!currentWidget) return;
-  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   var page = document.getElementById('page-' + tab);
-  if (page) page.classList.add('active');
+  var wasActive = !!page && page.classList.contains('active');
+  var activePage = document.querySelector('.page.active');
+  var prevTab = activePage && activePage.id.indexOf('page-') === 0 ? activePage.id.slice(5) : '';
+  var prevIdx = tabIndexFor(prevTab);
+  var nextIdx = tabIndexFor(tab);
+  var forward = (prevIdx < 0 || nextIdx < 0) ? true : nextIdx >= prevIdx;
+
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  if (page) {
+    page.classList.add('active');
+    if (!wasActive) animatePageIn(page, forward);
+  }
 
   // Bottom nav buttons (mobile)
   document.querySelectorAll('.nav-tab').forEach(function(b) {
     b.style.color = ''; b.classList.add('text-gray-400'); b.classList.remove('active');
   });
   var navBtn = document.querySelector('.nav-tab[data-tab="' + tab + '"]');
-  if (navBtn) { navBtn.classList.remove('text-gray-400'); navBtn.classList.add('active'); navBtn.style.color = '#7c3aed'; }
+  if (navBtn) { navBtn.classList.remove('text-gray-400'); navBtn.classList.add('active'); navBtn.style.color = 'var(--nav-active-color)'; }
 
   // Sidebar nav buttons (tablet+)
   document.querySelectorAll('.sidebar-tab').forEach(function(b) {
@@ -253,13 +740,29 @@ function switchTab(tab) {
   } else if (currentWidget === 'memo') {
     if (tab === 'memos') renderMemos();
     if (tab === 'calendar') renderCalendar();
+    if (tab === 'memo-data' && typeof initDataPage === 'function') initDataPage('memo');
   } else if (currentWidget === 'mindmap') {
     document.getElementById('page-workflows').classList.add('active');
     if (tab === 'workflows') currentMindmapType = 'workflow';
     if (tab === 'knowledge') currentMindmapType = 'knowledge';
     backToWorkflowsList(true); renderWorkflows();
-  } else if (currentWidget === 'deepseek') {
-    if (tab === 'chat' && typeof initChat === 'function') initChat();
+  } else if (currentWidget === 'focus') {
+    if (tab === 'stats') {
+      if (typeof renderStats === 'function') renderStats();
+    } else if (tab === 'focus-calendar') {
+      if (typeof renderFocusCalendar === 'function') renderFocusCalendar();
+    } else if (tab === 'focus-data') {
+      if (typeof initDataPage === 'function') initDataPage('focus');
+    } else {
+      if (typeof renderFocusTasks === 'function') renderFocusTasks();
+      if (typeof updateFocusTimerDisplay === 'function') updateFocusTimerDisplay();
+    }
+  } else if (currentWidget === 'schedule') {
+    if (tab === 'timetable' && typeof renderTimetable === 'function') renderTimetable();
+    if (tab === 'schedule-settings' && typeof renderScheduleSettingsPage === 'function') renderScheduleSettingsPage();
+  } else if (currentWidget === 'shua') {
+    if (tab !== 'shua-study' && typeof shuaPauseAutoNext === 'function') shuaPauseAutoNext();
+    if (typeof renderShua === 'function') renderShua(tab);
   }
 }
 
@@ -276,6 +779,80 @@ function confirmDialog(msg) {
     if (confirm(msg)) { resolve(true); } else { resolve(false); }
   });
 }
+
+// ── 弹层动画 ──────────────────────────────
+// 打开时由 CSS 自动播放入场；关闭时先播放收回动画，再真正加上 hidden
+(function initOverlayMotion() {
+  if (typeof MutationObserver === 'undefined') return;
+  var SELECTOR = '.modal-sheet, #schedule-clear-modal';
+  var reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var observed = [];
+  var pending = [];
+  var scheduled = false;
+
+  var observer = new MutationObserver(function (records) {
+    records.forEach(function (record) {
+      if (record.attributeName !== 'class') return;
+      if (pending.indexOf(record.target) < 0) pending.push(record.target);
+    });
+    if (scheduled || !pending.length) return;
+    scheduled = true;
+    setTimeout(flush, 0);
+  });
+
+  // 同一轮里可能连续开关，统一按最终状态处理一次
+  function flush() {
+    scheduled = false;
+    var list = pending.slice();
+    pending.length = 0;
+    if (reduceMotion) return;
+    list.forEach(handle);
+  }
+
+  function handle(el) {
+    if (!el.classList) return;
+    if (!el.classList.contains('hidden')) {
+      if (!el.__closing) return;
+      clearTimeout(el.__closeTimer);
+      el.__closing = false;
+      paused(function () { el.classList.remove('is-closing'); });
+      return;
+    }
+    if (el.__closing || el.classList.contains('is-closing')) return;
+    el.__closing = true;
+    paused(function () {
+      el.classList.remove('hidden');
+      el.classList.add('is-closing');
+    });
+    el.__closeTimer = setTimeout(function () {
+      paused(function () {
+        el.classList.remove('is-closing');
+        el.classList.add('hidden');
+      });
+      el.__closing = false;
+    }, 160);
+  }
+
+  function observeAll() {
+    observer.disconnect();
+    observed = Array.prototype.slice.call(document.querySelectorAll(SELECTOR));
+    observed.forEach(function (el) {
+      observer.observe(el, { attributes: true, attributeFilter: ['class'] });
+    });
+  }
+
+  // 自己改 class 时暂停观察，避免递归触发
+  function paused(fn) {
+    observer.disconnect();
+    try { fn(); } finally { observeAll(); }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', observeAll);
+  } else {
+    observeAll();
+  }
+})();
 
 // ── Category Modal ────────────────────────
 function showAddCategory() {
@@ -363,11 +940,11 @@ async function renderFiles() {
   container.innerHTML = filtered.sort((a,b) => b.createdAt - a.createdAt).map(f => {
     var icon = getFileIcon(f.type, f.name);
     var sizeStr = f.size > 1024*1024 ? (f.size/(1024*1024)).toFixed(1)+'MB' : (f.size/1024).toFixed(0)+'KB';
-    return `<div class="bg-white/80 backdrop-blur rounded-[20px] p-4 flex items-center gap-3 card-hover cursor-pointer shadow-sm" onclick="previewFile(${f.id})">
+    return `<div class="theme-card rounded-[20px] p-4 flex items-center gap-3 card-hover cursor-pointer" onclick="previewFile(${f.id})">
       <span class="text-2xl shrink-0">${icon}</span>
       <div class="flex-1 min-w-0">
-        <span id="fname-${f.id}" class="font-medium text-gray-800 text-sm truncate block">${esc(f.name)}</span>
-        <p class="text-xs text-gray-400">${sizeStr} · ${new Date(f.createdAt).toLocaleDateString('zh-CN')}</p>
+        <span id="fname-${f.id}" class="font-medium text-sm truncate block" style="color: var(--card-text);">${esc(f.name)}</span>
+        <p class="text-xs" style="color: var(--card-subtext);">${sizeStr}，${new Date(f.createdAt).toLocaleDateString('zh-CN')}</p>
       </div>
       <button onclick="event.stopPropagation();startRename(${f.id})" class="icon-btn-edit shrink-0" title="重命名"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg></button>
       <button onclick="event.stopPropagation();removeFile(${f.id})" class="icon-btn-del shrink-0" title="删除"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>
@@ -415,7 +992,7 @@ function startRename(id) {
   var el = document.getElementById('fname-' + id);
   if (!el || el.querySelector('input')) return;
   var oldName = el.textContent;
-  el.innerHTML = '<input id="rename-input-' + id + '" value="' + esc(oldName) + '" class="w-full text-sm font-medium text-gray-800 bg-gray-100 rounded-[10px] px-2 py-0.5 outline-none border border-primary-500">';
+  el.innerHTML = '<input id="rename-input-' + id + '" value="' + esc(oldName) + '" class="w-full text-sm font-medium rounded-[10px] px-2 py-0.5 outline-none border border-primary-500" style="background: rgba(128,128,128,0.18); color: var(--card-text);">';
   var inp = document.getElementById('rename-input-' + id);
   inp.focus();
   inp.select();
@@ -564,7 +1141,7 @@ function selectUploadCategory(catId) {
   document.querySelectorAll('.upload-cat-option').forEach(el => {
     var sel = Number(el.dataset.cat) === catId;
     el.classList.toggle('ring-2', sel);
-    el.classList.toggle('ring-dopa-purple-400', sel);
+    el.classList.toggle('ring-gray-400', sel);
     el.style.transform = sel ? 'scale(1.02)' : '';
   });
   updateUploadBtn();
@@ -575,10 +1152,9 @@ function updateUploadBtn() {
   if (selectedFile && selectedUploadCat !== null) {
     btn.disabled = false;
     btn.classList.remove('bg-gray-300');
-    btn.classList.add('btn-gradient','shadow-lg'); btn.style.background='linear-gradient(135deg, #8b5cf6, #ec4899)';
+    btn.classList.add('btn-gradient','shadow-lg');
   } else {
     btn.disabled = true;
-    btn.style.background = '';
     btn.className = btn.className.replace('btn-gradient','').replace('shadow-lg','');
     btn.classList.add('bg-gray-300');
   }
@@ -591,9 +1167,9 @@ async function renderUploadCategories() {
     container.innerHTML = '<div class="text-center text-gray-400 py-4 text-sm col-span-full">请先到"分类"页面创建分类</div>';
     return;
   }
-  container.innerHTML = cats.map(c => `<div onclick="selectUploadCategory(${c.id})" class="upload-cat-option bg-white/80 backdrop-blur rounded-[20px] p-3 flex items-center gap-3 card-hover cursor-pointer transition-all shadow-sm" data-cat="${c.id}">
+  container.innerHTML = cats.map(c => `<div onclick="selectUploadCategory(${c.id})" class="upload-cat-option theme-card rounded-[20px] p-3 flex items-center gap-3 card-hover cursor-pointer transition-all" data-cat="${c.id}">
     <span class="cat-color" style="background:${c.color}"></span>
-    <span class="text-sm font-medium text-gray-700">${esc(c.name)}</span>
+    <span class="text-sm font-medium" style="color: var(--card-text);">${esc(c.name)}</span>
   </div>`).join('');
 }
 
@@ -635,7 +1211,7 @@ async function uploadFile() {
     toast('✅ 上传成功！id=' + id);
     clearSelectedFile();
     selectedUploadCat = null;
-    document.querySelectorAll('.upload-cat-option').forEach(el => { el.classList.remove('ring-2','ring-dopa-purple-400'); el.style.transform = ''; });
+    document.querySelectorAll('.upload-cat-option').forEach(el => { el.classList.remove('ring-2','ring-gray-400'); el.style.transform = ''; });
     updateUploadBtn();
     btn.textContent = '上传资料';
     await refreshAll();
@@ -777,7 +1353,7 @@ async function renderWord(data, name) {
         "r[style-name='Emphasis'] => em"
       ]
     }).then(function(result) {
-      container.innerHTML = '<div class="bg-white rounded-[20px] p-4 md:p-6 max-w-3xl mx-auto word-preview" style="zoom:' + zoomLevel + '">' + result.value + '</div>';
+      container.innerHTML = '<div class="doc-paper rounded-[20px] p-4 md:p-6 max-w-3xl mx-auto word-preview" style="zoom:' + zoomLevel + '">' + result.value + '</div>';
       if (result.messages && result.messages.length > 0) {
         console.warn('Mammoth warnings:', result.messages);
       }
@@ -799,7 +1375,7 @@ async function renderExcel(data, name) {
     var sheetName = wb.SheetNames[0];
     var sheet = wb.Sheets[sheetName];
     var html = XLSX.utils.sheet_to_html(sheet, { id: 'excel-table', editable: false });
-    container.innerHTML = '<div class="bg-white rounded-[20px] p-2 md:p-4 max-w-full mx-auto excel-preview" style="zoom:' + zoomLevel + '">' + html + '</div>';
+    container.innerHTML = '<div class="doc-paper rounded-[20px] p-2 md:p-4 max-w-full mx-auto excel-preview" style="zoom:' + zoomLevel + '">' + html + '</div>';
     // Style the generated table
     var tbl = container.querySelector('#excel-table');
     if (tbl) {
@@ -886,16 +1462,183 @@ function getFileIcon(type, name) {
 }
 
 // ── Memo ───────────────────────────────────
-function showAddMemo() {
+async function populateMemoCourseOptions(selectedId) {
+  var sel = document.getElementById('memo-course-input');
+  if (!sel) return;
+  var courses = [];
+  try { courses = await getCourses(); scheduleCourses = courses; } catch (e) { courses = []; }
+  courses.sort(function(a, b) { return (a.dayOfWeek - b.dayOfWeek) || (a.startSection - b.startSection) || String(a.name).localeCompare(String(b.name)); });
+  sel.innerHTML = '<option value="">不关联课程</option>' + courses.map(function(c) {
+    return '<option value="' + c.id + '">' + esc(c.name) + (c.teacher ? ' · ' + esc(c.teacher) : '') + '</option>';
+  }).join('');
+  sel.value = selectedId ? String(selectedId) : '';
+  if (sel.value !== String(selectedId || '')) sel.value = '';
+}
+
+// ── Memo helpers：完成态与日期分组 ──────────
+var MEMO_DONE_VIEW_KEY = 'memo-done-view';
+var memoDoneView = 'dim';
+try { memoDoneView = localStorage.getItem(MEMO_DONE_VIEW_KEY) === 'hide' ? 'hide' : 'dim'; } catch (e) { memoDoneView = 'dim'; }
+var memoCollapsedDays = {};
+var memoCreateDefaults = { onCalendar: false, startKey: '' };
+
+function memoDayKey(ts) {
+  var d = new Date(ts);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+function memoTodayKey() { return memoDayKey(Date.now()); }
+
+function memoDayLabel(key) {
+  if (key === memoTodayKey()) return '今天';
+  if (key === memoDayKey(Date.now() - 86400000)) return '昨天';
+  var p = key.split('-');
+  return p[0] + '/' + p[1] + '/' + p[2];
+}
+
+function memoStartTs(m) {
+  return (typeof m.startDate === 'number' && m.startDate > 0) ? m.startDate : (m.createdAt || Date.now());
+}
+
+function memoEndTs(m) {
+  return m.deadline || memoStartTs(m);
+}
+
+function memoDayStart(key) {
+  var p = key.split('-');
+  return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).getTime();
+}
+
+function memoTimeValue(ts) {
+  var d = new Date(ts);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + 'T' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+function setMemoDoneView(mode) {
+  memoDoneView = mode === 'hide' ? 'hide' : 'dim';
+  try { localStorage.setItem(MEMO_DONE_VIEW_KEY, memoDoneView); } catch (e) { /* ignore */ }
+  updateMemoDoneViewUI();
+  if (typeof currentWidget !== 'undefined' && currentWidget === 'memo') {
+    var activePage = document.querySelector('.page.active');
+    if (activePage && activePage.id === 'page-calendar') renderCalendar();
+    else renderMemos();
+  }
+}
+
+function updateMemoDoneViewUI() {
+  ['memo-done-dim', 'calendar-done-dim'].forEach(function(id) {
+    var b = document.getElementById(id);
+    if (!b) return;
+    b.style.background = memoDoneView === 'dim' ? 'var(--memo-accent-soft)' : 'rgba(128,128,128,0.12)';
+    b.style.color = memoDoneView === 'dim' ? 'var(--memo-accent)' : 'var(--text-secondary)';
+  });
+  ['memo-done-hide', 'calendar-done-hide'].forEach(function(id) {
+    var b = document.getElementById(id);
+    if (!b) return;
+    b.style.background = memoDoneView === 'hide' ? 'var(--memo-accent-soft)' : 'rgba(128,128,128,0.12)';
+    b.style.color = memoDoneView === 'hide' ? 'var(--memo-accent)' : 'var(--text-secondary)';
+  });
+}
+
+function toggleMemoGroup(key) {
+  memoCollapsedDays[key] = !memoCollapsedDays[key];
+  renderMemos();
+}
+
+function memoBarColor(m, now) {
+  if (m.done) return '#c7cbd4';
+  if (!m.deadline) return '#94a3b8';
+  if (now > m.deadline) return '#ef4444';
+  var days = Math.ceil((m.deadline - now) / 86400000);
+  if (days <= 1) return '#ef4444';
+  if (days <= 3) return '#fb923c';
+  return '#34d399';
+}
+
+function memoCardHtml(m) {
+  var info = getDaysInfo(m);
+  var preview = (m.content || '').substring(0, 80);
+  if ((m.content || '').length > 80) preview += '...';
+  var course = m.courseId ? (typeof courseById === 'function' ? courseById(m.courseId) : null) : null;
+  var courseTag = '';
+  if (m.courseId) {
+    courseTag = '<div class="mb-2"><button onclick="event.stopPropagation();jumpToCourse(' + m.courseId + ')" class="memo-course-tag">'
+      + '<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>'
+      + '<span>' + esc(course ? course.name : '关联课程已删除') + '</span></button></div>';
+  }
+  var dateLabel = new Date(memoStartTs(m)).toLocaleDateString('zh-CN');
+  var isDue = !m.done && m.remindAt && m.remindAt <= Date.now();
+  return '<div class="theme-card rounded-[20px] p-4 card-hover memo-card' + (m.done ? ' is-done' : '') + '">'
+    + '<div class="flex items-start gap-2.5">'
+      + (isDue ? '<span class="memo-due-dot"></span>' : '')
+      + '<button onclick="event.stopPropagation();toggleMemoDone(' + m.id + ', ' + (m.done ? 'false' : 'true') + ')" class="memo-check' + (m.done ? ' on' : '') + '" title="' + (m.done ? '标记为未完成' : '标记为完成') + '">'
+        + '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>'
+      + '</button>'
+      + '<div class="flex-1 min-w-0">'
+        + '<div class="flex items-start justify-between mb-1">'
+          + '<h4 class="memo-title font-semibold text-sm flex-1 min-w-0" style="color: var(--card-text);">' + esc(m.title) + '</h4>'
+          + '<div class="flex gap-0.5 shrink-0 ml-2">'
+            + '<button onclick="event.stopPropagation();showEditMemo(' + m.id + ')" class="icon-btn-edit" title="编辑"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg></button>'
+            + '<button onclick="event.stopPropagation();deleteMemoById(' + m.id + ')" class="icon-btn-del" title="删除"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>'
+          + '</div>'
+        + '</div>'
+        + (preview ? '<p class="text-xs mb-2" style="color: var(--card-subtext);">' + esc(preview) + '</p>' : '')
+        + courseTag
+        + '<div class="flex items-center justify-between gap-2 text-xs">'
+          + (m.done
+              ? '<span class="memo-done-tag">已完成</span>'
+              : '<span style="color: var(--card-subtext);">' + dateLabel + (m.autoDelete ? '，自动删除' : '') + '</span>')
+          + '<span class="font-medium" style="color:' + info.color + '">' + info.label + '</span>'
+        + '</div>'
+      + '</div>'
+    + '</div>'
+  + '</div>';
+}
+
+async function toggleMemoDone(id, done) {
+  await updateMemo(id, { done: done === true });
+  if (done === true && memoDoneView === 'hide') toast('已完成，已按设置隐藏');
+  await renderMemos();
+  if (typeof refreshMemoReminders === 'function') await refreshMemoReminders();
+  syncMemoNotifications(false);
+  var activePage = document.querySelector('.page.active');
+  if (activePage && activePage.id === 'page-calendar') renderCalendar();
+  var memos = await getMemos();
+  var badge = document.getElementById('header-badge');
+  if (badge) badge.textContent = memos.filter(function(m) { return !m.done; }).length + ' 条未完成';
+}
+
+function showAddMemo(courseId) {
   editingMemoId = null;
+  var onCalendar = !!document.querySelector('#page-calendar.active');
+  var startKey = (onCalendar && selectedDateStr) ? selectedDateStr : memoTodayKey();
+  memoCreateDefaults = { onCalendar: onCalendar, startKey: startKey };
   document.getElementById('memo-modal-title').textContent = '新建备忘录';
   document.getElementById('memo-confirm-btn').textContent = '确认创建';
   document.getElementById('memo-title-input').value = '';
   document.getElementById('memo-content-input').value = '';
-  document.getElementById('memo-deadline-input').value = '';
+  document.getElementById('memo-start-input').value = startKey;
+  // 日历页新建默认是当天任务：开始与截止都是选中的那一天
+  document.getElementById('memo-deadline-input').value = onCalendar ? startKey + 'T23:59' : '';
   document.getElementById('memo-autodelete-check').checked = false;
+  var remindCheck = document.getElementById('memo-remind-check');
+  if (remindCheck) remindCheck.checked = false;
+  var remindOffset = document.getElementById('memo-remind-offset');
+  if (remindOffset) remindOffset.value = '0';
+  memoRemindSync();
+  populateMemoCourseOptions(courseId || '');
   document.getElementById('memo-modal').classList.remove('hidden');
   document.getElementById('memo-title-input').focus();
+}
+
+// 日历页默认截止就是开始当天 23:59；改了开始日期时同步过去，用户改截止则不跟随
+function memoStartChanged(value) {
+  if (!value) return;
+  var deadlineEl = document.getElementById('memo-deadline-input');
+  if (memoCreateDefaults.onCalendar && deadlineEl && deadlineEl.value === memoCreateDefaults.startKey + 'T23:59') {
+    deadlineEl.value = value + 'T23:59';
+    memoCreateDefaults.startKey = value;
+  }
 }
 
 function showEditMemo(id) {
@@ -907,13 +1650,20 @@ function showEditMemo(id) {
     document.getElementById('memo-confirm-btn').textContent = '确认更新';
     document.getElementById('memo-title-input').value = m.title;
     document.getElementById('memo-content-input').value = m.content || '';
+    populateMemoCourseOptions(m.courseId || '');
+    document.getElementById('memo-start-input').value = memoDayKey(memoStartTs(m));
     if (m.deadline) {
-      var d = new Date(m.deadline);
-      document.getElementById('memo-deadline-input').value = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0') + 'T' + String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+      document.getElementById('memo-deadline-input').value = memoTimeValue(m.deadline);
     } else {
       document.getElementById('memo-deadline-input').value = '';
     }
     document.getElementById('memo-autodelete-check').checked = !!m.autoDelete;
+    var hasRemind = m.remindAt != null;
+    var remindCheck = document.getElementById('memo-remind-check');
+    if (remindCheck) remindCheck.checked = hasRemind;
+    var remindOffset = document.getElementById('memo-remind-offset');
+    if (remindOffset) remindOffset.value = hasRemind ? String(m.remindOffsetMin || 0) : '0';
+    memoRemindSync();
     document.getElementById('memo-modal').classList.remove('hidden');
     document.getElementById('memo-title-input').focus();
   });
@@ -924,23 +1674,157 @@ function hideMemoModal() {
   editingMemoId = null;
 }
 
+// ── 备忘到期提醒（仅应用内展示，不发系统通知）──
+function formatRemindTime(ts) {
+  var d = new Date(ts);
+  return (d.getMonth() + 1) + '月' + d.getDate() + '日 '
+    + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+// 截止时间 / 开关 / 偏移变化时，更新可用状态与预览文案
+function memoRemindSync() {
+  var deadlineEl = document.getElementById('memo-deadline-input');
+  var check = document.getElementById('memo-remind-check');
+  var offset = document.getElementById('memo-remind-offset');
+  var hint = document.getElementById('memo-remind-hint');
+  if (!deadlineEl || !check || !offset || !hint) return;
+
+  var hasDeadline = !!deadlineEl.value;
+  if (!hasDeadline) {
+    check.checked = false;
+    check.disabled = true;
+    offset.disabled = true;
+    hint.textContent = '设置截止时间后才能开启提醒';
+    return;
+  }
+  check.disabled = false;
+  offset.disabled = !check.checked;
+  if (!check.checked) {
+    hint.textContent = '';
+    return;
+  }
+  var mins = Number(offset.value) || 0;
+  var when = new Date(deadlineEl.value).getTime() - mins * 60000;
+  hint.textContent = '将在 ' + formatRemindTime(when) + ' 提醒';
+}
+
+function updateMemoBanner() {
+  var banner = document.getElementById('memo-remind-banner');
+  if (!banner) return;
+  if (memoDueCount > 0) {
+    banner.classList.remove('hidden');
+    banner.textContent = memoDueCount + ' 条备忘已到提醒时间';
+  } else {
+    banner.classList.add('hidden');
+  }
+}
+
+function updateMemoDueBadge() {
+  if (currentWidget === null && typeof renderWidgets === 'function') renderWidgets();
+}
+
+function updateShuaDueBadge(n) {
+  shuaDueCount = typeof n === 'number' ? n : 0;
+  if (currentWidget === null && typeof renderWidgets === 'function') renderWidgets();
+}
+
+async function refreshMemoReminders() {
+  try {
+    var memos = await getMemos();
+    var now = Date.now();
+    var due = memos.filter(function(m) { return !m.done && m.remindAt && m.remindAt <= now; });
+    memoDueCount = due.length;
+    memoUnfiredCount = due.filter(function(m) { return !m.remindFiredAt; }).length;
+    updateMemoBanner();
+    updateMemoDueBadge();
+  } catch (e) { /* 静默 */ }
+}
+
+// 把当前备忘提醒同步成本地通知（仅 App 内生效；allowPrompt 为 true 时才弹系统授权框）
+async function syncMemoNotifications(allowPrompt) {
+  if (typeof JwkzNotify === 'undefined' || !JwkzNotify.available()) return;
+  try {
+    var memos = await getMemos();
+    await JwkzNotify.syncMemos(memos, allowPrompt === true);
+  } catch (e) { /* 静默 */ }
+}
+
+// 启动与回到前台时检查；已展示的批次不再重复弹
+async function checkMemoReminders() {
+  var memos;
+  try { memos = await getMemos(); } catch (e) { return; }
+  var now = Date.now();
+  var due = memos.filter(function(m) { return !m.done && m.remindAt && m.remindAt <= now; });
+  memoDueCount = due.length;
+  var unfired = due.filter(function(m) { return !m.remindFiredAt; });
+  memoUnfiredCount = unfired.length;
+  updateMemoBanner();
+  updateMemoDueBadge();
+  if (memoRemindShown.length || !unfired.length) return;
+
+  var shown = unfired.slice(0, 3);
+  memoRemindShown = shown.map(function(m) { return m.id; });
+  var list = document.getElementById('memo-remind-list');
+  if (!list) return;
+  list.innerHTML = shown.map(function(m) {
+    return '<div class="flex items-center gap-2 py-1.5">'
+      + '<span class="memo-due-dot" style="margin-top:0"></span>'
+      + '<span class="flex-1 min-w-0 truncate text-sm" style="color: var(--text-primary);">' + esc(m.title) + '</span>'
+      + '<span class="text-[11px] shrink-0" style="color: var(--text-tertiary);">' + formatRemindTime(m.remindAt) + '</span>'
+      + '</div>';
+  }).join('') + (memoUnfiredCount > 3
+    ? '<p class="text-[11px] mt-1" style="color: var(--text-tertiary);">还有 ' + (memoUnfiredCount - 3) + ' 条未展示</p>'
+    : '');
+  var modal = document.getElementById('memo-remind-modal');
+  if (modal) modal.classList.remove('hidden');
+}
+
+async function memoRemindDismiss(goto) {
+  var ids = memoRemindShown.slice();
+  memoRemindShown = [];
+  var modal = document.getElementById('memo-remind-modal');
+  if (modal) modal.classList.add('hidden');
+  for (var i = 0; i < ids.length; i++) {
+    try { await updateMemo(ids[i], { remindFiredAt: Date.now() }); } catch (e) { /* 忽略单条失败 */ }
+  }
+  await refreshMemoReminders();
+  syncMemoNotifications(false);
+  if (goto) {
+    if (currentWidget !== 'memo') enterWidget('memo');
+    switchTab('memos');
+    setMemoFilter('due');
+  }
+}
+
 async function confirmMemo() {
   var title = document.getElementById('memo-title-input').value.trim();
   if (!title) { toast('请输入备忘录标题'); return; }
   var content = document.getElementById('memo-content-input').value.trim();
   var deadlineVal = document.getElementById('memo-deadline-input').value;
   var deadline = deadlineVal ? new Date(deadlineVal).getTime() : null;
+  var startVal = document.getElementById('memo-start-input').value;
+  var startDate = startVal ? new Date(startVal + 'T00:00:00').getTime() : Date.now();
+  if (deadline && deadline < startDate) deadline = startDate;
   var autoDelete = document.getElementById('memo-autodelete-check').checked;
+  var remindCheck = document.getElementById('memo-remind-check');
+  var remindOn = !!deadline && !!(remindCheck && remindCheck.checked);
+  var remindOffsetMin = remindOn ? (Number(document.getElementById('memo-remind-offset').value) || 0) : null;
+  var remindAt = remindOn ? (deadline - remindOffsetMin * 60000) : null;
+  var courseIdVal = document.getElementById('memo-course-input').value;
+  var courseId = courseIdVal ? Number(courseIdVal) : null;
 
   if (editingMemoId) {
-    await updateMemo(editingMemoId, { title: title, content: content, deadline: deadline, autoDelete: autoDelete });
+    await updateMemo(editingMemoId, { title: title, content: content, deadline: deadline, autoDelete: autoDelete, courseId: courseId, startDate: startDate, remindAt: remindAt, remindOffsetMin: remindOffsetMin });
     toast('备忘录已更新');
   } else {
-    await addMemo(title, content, deadline, autoDelete);
+    await addMemo(title, content, deadline, autoDelete, courseId, startDate, remindAt, remindOffsetMin);
     toast('备忘录已创建');
   }
   hideMemoModal();
   await refreshAll();
+  if (typeof checkMemoReminders === 'function') checkMemoReminders();
+  syncMemoNotifications(remindOn);
+  if (currentWidget === 'schedule' && typeof renderCourseDetail === 'function' && scheduleDetailCourseId) renderCourseDetail();
 }
 
 async function deleteMemoById(id) {
@@ -948,6 +1832,7 @@ async function deleteMemoById(id) {
   await deleteMemo(id);
   toast('备忘录已删除');
   await refreshAll();
+  syncMemoNotifications(false);
 }
 
 async function cleanupExpiredMemos() {
@@ -956,7 +1841,8 @@ async function cleanupExpiredMemos() {
     var now = Date.now();
     var GRACE = 7 * 24 * 60 * 60 * 1000;
     for (var i = 0; i < memos.length; i++) {
-      if (memos[i].autoDelete && memos[i].deadline && (memos[i].deadline + GRACE) < now) {
+      // 只有明确开启自动删除的事项才允许删除；历史数据里的 "false"、0 不算
+      if (memos[i].autoDelete === true && memos[i].deadline && (memos[i].deadline + GRACE) < now) {
         await deleteMemo(memos[i].id);
       }
     }
@@ -964,166 +1850,212 @@ async function cleanupExpiredMemos() {
 }
 
 function getDaysInfo(memo) {
-  if (!memo.deadline) return { label: '无截止日期', color: '#9ca3af', urgent: false };
+  if (memo.done) return { label: '已完成', color: '#94a3b8', urgent: false };
+  if (!memo.deadline) return { label: '无截止日期', color: '#94a3b8', urgent: false };
   var now = Date.now();
   var deadline = memo.deadline;
-  var deletionTime = deadline + 7 * 24 * 60 * 60 * 1000;
-  var msRemaining = deletionTime - now;
-  if (msRemaining <= 0) return { label: '即将删除...', color: '#ef4444', urgent: true };
-  var days = Math.ceil(msRemaining / (24 * 60 * 60 * 1000));
-  if (now > deadline) return { label: '已过期 · ' + days + '天后自动删除', color: '#f97316', urgent: true };
-  var daysToDeadline = Math.ceil((deadline - now) / (24 * 60 * 60 * 1000));
-  if (daysToDeadline <= 1) return { label: '即将到期 · ' + days + '天后删除', color: '#e11d48', urgent: true };
-  if (daysToDeadline <= 3) return { label: daysToDeadline + '天后到期 · ' + days + '天后删除', color: '#f97316', urgent: false };
-  return { label: daysToDeadline + '天后到期', color: '#6b7280', urgent: false };
+  var auto = memo.autoDelete === true;
+  var GRACE = 7 * 24 * 60 * 60 * 1000;
+  if (now > deadline) {
+    var overDays = Math.max(1, Math.ceil((now - deadline) / 86400000));
+    if (auto) {
+      var left = Math.ceil((deadline + GRACE - now) / 86400000);
+      if (left <= 0) return { label: '即将删除...', color: '#ef4444', urgent: true };
+      return { label: '已过期 ' + overDays + ' 天，' + left + ' 天后自动删除', color: '#ef4444', urgent: true };
+    }
+    return { label: '已过期 ' + overDays + ' 天', color: '#ef4444', urgent: true };
+  }
+  var daysToDeadline = Math.ceil((deadline - now) / 86400000);
+  if (daysToDeadline <= 1) {
+    return { label: '即将到期' + (auto ? '，到期 7 天后自动删除' : ''), color: '#ef4444', urgent: true };
+  }
+  if (daysToDeadline <= 3) {
+    return { label: daysToDeadline + ' 天后到期' + (auto ? '，到期 7 天后自动删除' : ''), color: '#fb923c', urgent: false };
+  }
+  return { label: daysToDeadline + ' 天后到期' + (auto ? '，到期 7 天后自动删除' : ''), color: '#6b7280', urgent: false };
+}
+
+function setMemoFilter(mode) {
+  memoFilter = (mode === 'linked' || mode === 'due') ? mode : 'all';
+  [['all', 'memo-filter-all'], ['linked', 'memo-filter-linked'], ['due', 'memo-filter-due']].forEach(function(pair) {
+    var btn = document.getElementById(pair[1]);
+    if (!btn) return;
+    var active = memoFilter === pair[0];
+    btn.style.background = active ? 'var(--memo-accent-soft)' : 'transparent';
+    btn.style.color = active ? 'var(--memo-accent)' : 'var(--text-secondary)';
+  });
+  renderMemos();
 }
 
 async function renderMemos() {
   await cleanupExpiredMemos();
   var memos = await getMemos();
+  if (typeof scheduleCourses !== 'undefined' && !scheduleCourses.length) {
+    try { scheduleCourses = await getCourses(); } catch (e) { /* ignore */ }
+  }
+  updateMemoDoneViewUI();
+  var now = Date.now();
+  memoDueCount = memos.filter(function(m) { return !m.done && m.remindAt && m.remindAt <= now; }).length;
+  memoUnfiredCount = memos.filter(function(m) { return !m.done && m.remindAt && m.remindAt <= now && !m.remindFiredAt; }).length;
+  var banner = document.getElementById('memo-remind-banner');
+  if (banner) {
+    if (memoDueCount > 0) {
+      banner.classList.remove('hidden');
+      banner.textContent = memoDueCount + ' 条备忘已到提醒时间';
+    } else {
+      banner.classList.add('hidden');
+    }
+  }
+  // 已完成：淡显保留在列表里，隐藏则整条剔除
+  if (memoDoneView === 'hide') memos = memos.filter(function(m) { return !m.done; });
+  if (memoFilter === 'linked') memos = memos.filter(function(m) { return !!m.courseId; });
+  if (memoFilter === 'due') memos = memos.filter(function(m) { return !m.done && m.remindAt && m.remindAt <= now; });
   var container = document.getElementById('memos-list');
+  if (!container) return;
   if (memos.length === 0) {
-    container.innerHTML = '<div class="text-center text-gray-400 py-12 text-sm col-span-full">还没有备忘录，点击上方按钮创建</div>';
+    container.innerHTML = '<div class="text-center text-gray-400 py-12 text-sm">'
+      + (memoFilter === 'linked' ? '还没有关联课程的备忘录，新建时可以选择课程'
+        : memoFilter === 'due' ? '没有到期的备忘'
+        : '还没有备忘录，点击上方按钮创建')
+      + '</div>';
     return;
   }
-  container.innerHTML = memos.sort(function(a,b){ return b.createdAt - a.createdAt; }).map(function(m) {
-    var info = getDaysInfo(m);
-    var preview = (m.content || '').substring(0, 80);
-    if ((m.content || '').length > 80) preview += '...';
-    return '<div class="bg-white/80 backdrop-blur rounded-[20px] p-4 card-hover shadow-sm memo-card">'
-      + '<div class="flex items-start justify-between mb-2">'
-        + '<h4 class="font-semibold text-gray-800 text-sm flex-1 min-w-0">' + esc(m.title) + '</h4>'
-        + '<div class="flex gap-0.5 shrink-0 ml-2">'
-          + '<button onclick="event.stopPropagation();showEditMemo(' + m.id + ')" class="icon-btn-edit" title="编辑"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg></button>'
-          + '<button onclick="event.stopPropagation();deleteMemoById(' + m.id + ')" class="icon-btn-del" title="删除"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>'
-        + '</div>'
-      + '</div>'
-      + (preview ? '<p class="text-xs text-gray-500 mb-2">' + esc(preview) + '</p>' : '')
-      + '<div class="flex items-center justify-between text-xs">'
-        + '<span class="text-gray-400">' + new Date(m.createdAt).toLocaleDateString('zh-CN') + (m.autoDelete ? ' · 自动删除' : '') + '</span>'
-        + '<span class="font-medium" style="color:' + info.color + '">' + info.label + '</span>'
-      + '</div>'
-    + '</div>';
+  // 按开始日期分组，组内未完成在前、已完成沉底
+  var groups = {};
+  var order = [];
+  memos.forEach(function(m) {
+    var key = memoDayKey(memoStartTs(m));
+    if (!groups[key]) { groups[key] = []; order.push(key); }
+    groups[key].push(m);
+  });
+  order.sort(function(a, b) { return a < b ? 1 : -1; });
+  container.innerHTML = order.map(function(key) {
+    var list = groups[key].slice().sort(function(a, b) {
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      return memoStartTs(b) - memoStartTs(a);
+    });
+    var collapsed = !!memoCollapsedDays[key];
+    return '<div class="memo-group' + (collapsed ? ' collapsed' : '') + '">'
+      + '<button class="memo-group-head" onclick="toggleMemoGroup(\'' + key + '\')">'
+        + '<svg class="memo-arrow w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 9l6 6 6-6"/></svg>'
+        + '<span>' + memoDayLabel(key) + '</span>'
+        + '<span class="memo-group-count">' + list.length + ' 条</span>'
+      + '</button>'
+      + '<div class="memo-group-body space-y-2 mt-1">' + list.map(memoCardHtml).join('') + '</div>'
+      + '</div>';
   }).join('');
 }
 
 // ── Calendar ────────────────────────────────
-function getMemosByDate(memos) {
-  var map = {};
-  memos.forEach(function(m) {
-    if (!m.deadline) return;
-    var d = new Date(m.deadline);
-    var key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    if (!map[key]) map[key] = [];
-    map[key].push(m);
-  });
-  return map;
-}
-
-function getDateUrgency(memos) {
-  var now = Date.now();
-  var maxUrgency = 0; // 0=green, 1=orange, 2=red
-  memos.forEach(function(m) {
-    var info = getDaysInfo(m);
-    if (info.urgent && info.color === '#ef4444') maxUrgency = Math.max(maxUrgency, 2);
-    else if (info.urgent || info.color === '#f97316') maxUrgency = Math.max(maxUrgency, 1);
-  });
-  return ['#34d399', '#fb923c', '#ef4444'][maxUrgency];
-}
-
 async function renderCalendar() {
-  var memos = await getMemos();
-  var memosByDate = getMemosByDate(memos);
+  var allMemos = await getMemos();
+  updateMemoDoneViewUI();
+  var memos = memoDoneView === 'hide' ? allMemos.filter(function(m) { return !m.done; }) : allMemos;
   var year = calendarYear || new Date().getFullYear();
   var month = calendarMonth !== null ? calendarMonth : new Date().getMonth();
 
-  // Update label
   document.getElementById('calendar-month-label').textContent = year + '年 ' + (month + 1) + '月';
 
-  // First day of month (0=Sun), days in month
   var firstDay = new Date(year, month, 1).getDay();
   var daysInMonth = new Date(year, month + 1, 0).getDate();
-  var prevMonthDays = new Date(year, month, 0).getDate();
-
-  var today = new Date();
-  var todayStr = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
+  var totalCells = Math.ceil((firstDay + daysInMonth) / 7) * 7;
+  if (totalCells < 35) totalCells = 35;
+  var weekCount = totalCells / 7;
+  var todayKey = memoTodayKey();
+  var now = Date.now();
 
   var grid = document.getElementById('calendar-grid');
-  var cells = [];
+  var html = '';
 
-  // Previous month padding
-  for (var i = firstDay - 1; i >= 0; i--) {
-    var d = prevMonthDays - i;
-    cells.push('<div class="cal-day other-month"><span>' + d + '</span></div>');
-  }
-
-  // Current month days
-  for (var d = 1; d <= daysInMonth; d++) {
-    var dateStr = year + '-' + String(month + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
-    var dayMemos = memosByDate[dateStr] || [];
-    var isToday = dateStr === todayStr;
-    var isSelected = dateStr === selectedDateStr;
-
-    var cls = 'cal-day';
-    if (isToday) cls += ' today';
-    if (isSelected) cls += ' selected';
-
-    var dotsHtml = '';
-    if (dayMemos.length > 0) {
-      var urgency = getDateUrgency(dayMemos);
-      dotsHtml = '<span class="cal-dot" style="background:' + urgency + '; box-shadow: 0 0 4px ' + urgency + ';"></span>';
+  for (var w = 0; w < weekCount; w++) {
+    var days = [];
+    for (var i = 0; i < 7; i++) {
+      days.push(new Date(year, month, 1 - firstDay + w * 7 + i));
     }
+    var weekStartTs = memoDayStart(memoDayKey(days[0].getTime()));
+    var weekEndTs = memoDayStart(memoDayKey(days[6].getTime()));
 
-    cells.push('<div class="' + cls + '" onclick="selectDate(\'' + dateStr + '\')"><span>' + d + '</span>' + (dotsHtml ? '<div class="cal-day-legend">' + dotsHtml + '</div>' : '') + '</div>');
+    // 找出本周内的所有事项区间，跨周的按周切成段
+    var segs = [];
+    memos.forEach(function(m) {
+      var s = memoDayStart(memoDayKey(memoStartTs(m)));
+      var e = memoDayStart(memoDayKey(memoEndTs(m)));
+      if (e < s) e = s;
+      if (e < weekStartTs || s > weekEndTs) return;
+      var from = Math.round((Math.max(s, weekStartTs) - weekStartTs) / 86400000);
+      var to = Math.round((Math.min(e, weekEndTs) - weekStartTs) / 86400000);
+      segs.push({ m: m, from: from, to: to, contStart: s < weekStartTs, contEnd: e > weekEndTs });
+    });
+    segs.sort(function(a, b) { return a.from - b.from || (b.to - b.from) - (a.to - a.from); });
+
+    // 同周内自动换行堆叠：每条占一个未被占用的泳道
+    var lanes = [];
+    segs.forEach(function(seg) {
+      var lane = 0;
+      while (lane < lanes.length && lanes[lane].some(function(x) { return !(seg.to < x.from || seg.from > x.to); })) lane++;
+      if (!lanes[lane]) lanes[lane] = [];
+      lanes[lane].push(seg);
+      seg.lane = lane;
+    });
+    var laneCount = Math.max(1, lanes.length);
+
+    html += '<div class="cal-week">';
+    html += '<div class="cal-week-days">';
+    days.forEach(function(d) {
+      var key = memoDayKey(d.getTime());
+      var inMonth = d.getMonth() === month;
+      var cls = 'cal-day-num' + (inMonth ? '' : ' other') + (key === todayKey ? ' today' : '') + (key === selectedDateStr ? ' selected' : '');
+      html += '<div class="' + cls + '"' + (inMonth ? ' onclick="selectDate(\'' + key + '\')"' : '') + '>' + d.getDate() + '</div>';
+    });
+    html += '</div>';
+
+    html += '<div class="cal-week-lanes" style="grid-template-rows: repeat(' + laneCount + ', 15px)">';
+    for (var r = 0; r < laneCount; r++) {
+      for (var c = 0; c < 7; c++) {
+        var cellKey = memoDayKey(days[c].getTime());
+        var clickable = days[c].getMonth() === month;
+        html += '<div class="cal-lane-bg" style="grid-row:' + (r + 1) + ';grid-column:' + (c + 1) + '"'
+          + (clickable ? ' onclick="selectDate(\'' + cellKey + '\')"' : '') + '></div>';
+      }
+    }
+    segs.forEach(function(seg) {
+      var color = memoBarColor(seg.m, now);
+      var cls = 'cal-bar' + (seg.m.done ? ' is-done' : '')
+        + (seg.contStart ? ' is-cont-start' : '') + (seg.contEnd ? ' is-cont-end' : '');
+      html += '<button class="' + cls + '" style="grid-row:' + (seg.lane + 1)
+        + ';grid-column:' + (seg.from + 1) + ' / span ' + (seg.to - seg.from + 1) + ';background:' + color + '"'
+        + ' onclick="event.stopPropagation();showEditMemo(' + seg.m.id + ')" title="' + esc(seg.m.title) + '">'
+        + esc(seg.m.title) + '</button>';
+    });
+    html += '</div></div>';
   }
+  grid.innerHTML = html;
 
-  // Fill remaining cells to complete 6 rows
-  var totalCells = firstDay + daysInMonth;
-  var remaining = totalCells % 7 === 0 ? 0 : 7 - totalCells % 7;
-  // Ensure at least 6 rows
-  if (firstDay + daysInMonth + remaining < 42) remaining += 7;
-  for (var d = 1; d <= remaining; d++) {
-    cells.push('<div class="cal-day other-month"><span>' + d + '</span></div>');
-  }
-
-  grid.innerHTML = cells.join('');
-
-  // Render selected date memos
+  // 选中某天：列出当天覆盖的所有事项（含跨天区间）
   var memoContainer = document.getElementById('calendar-memos');
-  if (selectedDateStr && memosByDate[selectedDateStr]) {
-    var dayMemos = memosByDate[selectedDateStr];
-    memoContainer.innerHTML = '<div class="flex items-center gap-2 mb-3"><h3 class="font-semibold text-sm text-gray-700">' + selectedDateStr + ' (' + dayMemos.length + ' 条备忘)</h3></div>'
-      + dayMemos.sort(function(a,b){ return b.createdAt - a.createdAt; }).map(function(m) {
-        var info = getDaysInfo(m);
-        var preview = (m.content || '').substring(0, 80);
-        if ((m.content || '').length > 80) preview += '...';
-        return '<div class="bg-white/80 backdrop-blur rounded-[20px] p-4 card-hover shadow-sm memo-card mb-2">'
-          + '<div class="flex items-start justify-between mb-2">'
-            + '<h4 class="font-semibold text-gray-800 text-sm flex-1 min-w-0">' + esc(m.title) + '</h4>'
-            + '<div class="flex gap-0.5 shrink-0 ml-2">'
-              + '<button onclick="event.stopPropagation();showEditMemo(' + m.id + ')" class="icon-btn-edit" title="编辑"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg></button>'
-              + '<button onclick="event.stopPropagation();deleteMemoById(' + m.id + ')" class="icon-btn-del" title="删除"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>'
-            + '</div>'
-          + '</div>'
-          + (preview ? '<p class="text-xs text-gray-500 mb-2">' + esc(preview) + '</p>' : '')
-          + '<div class="flex items-center justify-between text-xs">'
-            + '<span class="text-gray-400">' + (m.autoDelete ? '自动删除' : '手动删除') + '</span>'
-            + '<span class="font-medium" style="color:' + info.color + '">' + info.label + '</span>'
-          + '</div>'
-        + '</div>';
-      }).join('');
-  } else if (selectedDateStr) {
-    memoContainer.innerHTML = '<div class="text-center text-gray-400 py-6 text-sm">当天无待办事项</div>';
+  if (selectedDateStr) {
+    var selTs = memoDayStart(selectedDateStr);
+    var dayMemos = memos.filter(function(m) {
+      var s = memoDayStart(memoDayKey(memoStartTs(m)));
+      var e = memoDayStart(memoDayKey(memoEndTs(m)));
+      return selTs >= s && selTs <= e;
+    }).sort(function(a, b) {
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      return memoStartTs(a) - memoStartTs(b);
+    });
+    if (dayMemos.length) {
+      memoContainer.innerHTML = '<div class="flex items-center gap-2 mb-3"><h3 class="font-semibold text-sm" style="color: var(--text-primary);">'
+        + memoDayLabel(selectedDateStr) + '（' + dayMemos.length + ' 条）</h3></div>'
+        + '<div class="space-y-2">' + dayMemos.map(memoCardHtml).join('') + '</div>';
+    } else {
+      memoContainer.innerHTML = '<div class="text-center text-gray-400 py-6 text-sm">当天没有事项</div>';
+    }
   } else {
     memoContainer.innerHTML = '';
   }
 
-  // Update badge
   var badge = document.getElementById('header-badge');
-  if (badge) {
-    var totalDue = Object.keys(memosByDate).length;
-    badge.textContent = totalDue + ' 天有截止';
-  }
+  if (badge) badge.textContent = memos.filter(function(m) { return !m.done; }).length + ' 条未完成';
 }
 
 function navigateMonth(delta) {
@@ -1170,10 +2102,10 @@ function showAddWorkflow() {
 function selectNodeShape(shape) {
   document.querySelectorAll('.node-shape-btn').forEach(function(b) {
     if (b.dataset.shape === shape) {
-      b.classList.add('border-dopa-purple-400','bg-dopa-purple-50','text-dopa-purple-500');
+      b.classList.add('border-gray-400','bg-gray-100','text-gray-600');
       b.classList.remove('border-gray-200','text-gray-500');
     } else {
-      b.classList.remove('border-dopa-purple-400','bg-dopa-purple-50','text-dopa-purple-500');
+      b.classList.remove('border-gray-400','bg-gray-100','text-gray-600');
       b.classList.add('border-gray-200','text-gray-500');
     }
   });
@@ -1182,10 +2114,10 @@ function selectNodeShape(shape) {
 function selectNodeSize(size) {
   document.querySelectorAll('.node-size-btn').forEach(function(b) {
     if (b.dataset.size === size) {
-      b.classList.add('border-dopa-purple-400','bg-dopa-purple-50','text-dopa-purple-500');
+      b.classList.add('border-gray-400','bg-gray-100','text-gray-600');
       b.classList.remove('border-gray-200','text-gray-500');
     } else {
-      b.classList.remove('border-dopa-purple-400','bg-dopa-purple-50','text-dopa-purple-500');
+      b.classList.remove('border-gray-400','bg-gray-100','text-gray-600');
       b.classList.add('border-gray-200','text-gray-500');
     }
   });
@@ -1228,9 +2160,9 @@ async function confirmWorkflowModal() {
     var title = document.getElementById('node-title-input').value.trim();
     if (!title) { toast('请输入节点标题'); return; }
     var desc = document.getElementById('node-desc-input').value.trim();
-    var selShapeBtn = document.querySelector('.node-shape-btn.border-dopa-purple-400');
+    var selShapeBtn = document.querySelector('.node-shape-btn.border-gray-400');
     var shape = selShapeBtn ? selShapeBtn.dataset.shape : 'rounded';
-    var selSizeBtn = document.querySelector('.node-size-btn.border-dopa-purple-400');
+    var selSizeBtn = document.querySelector('.node-size-btn.border-gray-400');
     var size = selSizeBtn ? selSizeBtn.dataset.size : 'medium';
     await updateWorkflowNode(editingNodeId, { title: title, description: desc, shape: shape, size: size });
     toast('节点已更新');
@@ -1254,25 +2186,25 @@ async function renderWorkflows() {
     var nodes = await getWorkflowNodes(w.id);
     var total = nodes.length;
     var div = document.createElement('div');
-    div.className = 'bg-white/80 backdrop-blur rounded-[20px] p-4 card-hover cursor-pointer shadow-sm';
+    div.className = 'theme-card rounded-[20px] p-4 card-hover cursor-pointer';
     div.onclick = function(wf) { return function() { enterWorkflow(wf.id); }; }(w);
     var infoHtml = '';
     if (isKnowledge) {
-      infoHtml = '<div class="flex items-center gap-2 text-xs text-gray-400 mb-2"><span>' + total + ' 个节点</span></div>';
+      infoHtml = '<div class="flex items-center gap-2 text-xs mb-2" style="color: var(--card-subtext);"><span>' + total + ' 个节点</span></div>';
     } else {
       var doneCount = nodes.filter(function(n) { return n.done; }).length;
       var progress = total > 0 ? Math.round(doneCount / total * 100) : 0;
-      infoHtml = '<div class="flex items-center gap-2 text-xs text-gray-400 mb-2">'
+      infoHtml = '<div class="flex items-center gap-2 text-xs mb-2" style="color: var(--card-subtext);">'
         + '<span>' + total + ' 个节点</span>'
-        + '<span>·</span>'
+        + '<span>，</span>'
         + '<span>' + doneCount + ' 已完成</span>'
         + '</div>'
-        + '<div class="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">'
+        + '<div class="w-full rounded-full h-1.5 overflow-hidden" style="background: rgba(128,128,128,0.18);">'
           + '<div class="h-full rounded-full transition-all duration-500" style="width:' + progress + '%; background: linear-gradient(90deg, #10b981, #34d399);"></div>'
         + '</div>';
     }
     div.innerHTML = '<div class="flex items-start justify-between mb-2">'
-      + '<h4 class="font-semibold text-gray-800 text-sm flex-1 min-w-0">' + esc(w.name) + '</h4>'
+      + '<h4 class="font-semibold text-sm flex-1 min-w-0" style="color: var(--card-text);">' + esc(w.name) + '</h4>'
       + '<button onclick="event.stopPropagation();deleteWorkflowById(' + w.id + ')" class="icon-btn-del shrink-0 ml-2" title="删除"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>'
       + '</div>'
       + infoHtml;
@@ -1595,16 +2527,16 @@ async function renderMindMap(workflowId) {
     var sizeClass = ' size-' + (n.size || (isKnowledge ? 'large' : 'medium'));
     var bottomHtml = '';
     if (isKnowledge) {
-      bottomHtml = '<div class="flex justify-end mt-2 pt-2" style="border-top:1px solid #f3f4f6">'
+      bottomHtml = '<div class="flex justify-end mt-2 pt-2" style="border-top:1px solid rgba(128,128,128,0.22)">'
         + '<div class="flex gap-0.5">'
           + '<button onclick="event.stopPropagation();showEditNode(' + n.id + ')" class="icon-btn-edit" title="编辑"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg></button>'
           + '<button onclick="event.stopPropagation();deleteNodeById(' + n.id + ')" class="icon-btn-del" title="删除"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>'
         + '</div>'
       + '</div>';
     } else {
-      bottomHtml = '<div class="flex items-center justify-between mt-2 pt-2" style="border-top:1px solid #f3f4f6">'
-        + '<button onclick="event.stopPropagation();toggleNodeDone(' + n.id + ')" class="text-xs px-2 py-0.5 rounded-full font-medium transition-all '
-          + (n.done ? 'bg-mint-100 text-mint-600' : 'bg-gray-100 text-gray-500') + '" style="font-size:0.7rem">'
+      bottomHtml = '<div class="flex items-center justify-between mt-2 pt-2" style="border-top:1px solid rgba(128,128,128,0.22)">'
+        + '<button onclick="event.stopPropagation();toggleNodeDone(' + n.id + ')" class="text-xs px-2 py-0.5 rounded-full font-medium transition-all" style="font-size:0.7rem;'
+          + (n.done ? 'background:rgba(16,185,129,0.18);color:#34d399' : 'background:rgba(128,128,128,0.18);color:var(--card-subtext)') + '">'
           + (n.done ? '取消' : '完成') + '</button>'
         + '<div class="flex gap-0.5">'
           + '<button onclick="event.stopPropagation();showEditNode(' + n.id + ')" class="icon-btn-edit" title="编辑"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg></button>'
@@ -1618,7 +2550,7 @@ async function renderMindMap(workflowId) {
       + '<button class="mindmap-dir-btn left" onclick="event.stopPropagation();quickAddNode(' + n.id + ',\'left\')" aria-label="在左侧添加子节点">' + arrowLeft + '</button>'
       + '<button class="mindmap-dir-btn right" onclick="event.stopPropagation();quickAddNode(' + n.id + ',\'right\')" aria-label="在右侧添加子节点">' + arrowRight + '</button>'
       + '<div class="mindmap-node-title">' + esc(n.title) + '</div>'
-      + (descSnippet ? '<div class="text-xs text-gray-400">' + esc(descSnippet) + '</div>' : '')
+      + (descSnippet ? '<div class="text-xs" style="color: var(--card-subtext);">' + esc(descSnippet) + '</div>' : '')
       + bottomHtml
     + '</div>';
   }).join('');
@@ -1683,7 +2615,7 @@ async function renderMindMap(workflowId) {
 
   } catch (err) {
     console.error('renderMindMap error:', err);
-    canvas.innerHTML = '<div class="text-center text-red-400 py-12 text-sm">加载失败: ' + esc(err.message || String(err)) + '<br><button onclick="backToWorkflowsList()" class="text-dopa-purple-500 underline mt-2 text-xs">返回列表</button></div>';
+    canvas.innerHTML = '<div class="text-center text-red-400 py-12 text-sm">加载失败: ' + esc(err.message || String(err)) + '<br><button onclick="backToWorkflowsList()" class="text-gray-500 underline mt-2 text-xs">返回列表</button></div>';
   }
 }
 
@@ -1814,7 +2746,7 @@ async function renderMindmapToCanvas(scale) {
     var x = pos.x, y = pos.y;
     var isRoot = n.parentId == null;
     var shape = n.shape || 'rounded';
-    var borderColor = isKnowledge ? '#8b5cf6' : (n.done ? '#10b981' : '#f43f5e');
+    var borderColor = n.done ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.18)';
 
     ctx.save();
     var radius = shape === 'pill' ? h / 2 : 12;
@@ -1826,19 +2758,14 @@ async function renderMindmapToCanvas(scale) {
 
     if (isRoot) {
       var grad = ctx.createLinearGradient(x, y, x + w, y + h);
-      if (isKnowledge) {
-        grad.addColorStop(0, 'rgba(139,92,246,0.06)');
-        grad.addColorStop(1, 'rgba(168,85,247,0.04)');
-      } else {
-        grad.addColorStop(0, 'rgba(139,92,246,0.06)');
-        grad.addColorStop(1, 'rgba(236,72,153,0.04)');
-      }
+      grad.addColorStop(0, 'rgba(0,0,0,0.03)');
+      grad.addColorStop(1, 'rgba(0,0,0,0.01)');
       ctx.fillStyle = grad;
       ctx.fillRect(x, y, w, h);
     }
 
     if (n.done && !isKnowledge) {
-      ctx.fillStyle = 'rgba(16,185,129,0.06)';
+      ctx.fillStyle = 'rgba(0,0,0,0.04)';
       ctx.fillRect(x, y, w, h);
     }
 
@@ -1967,7 +2894,7 @@ async function exportMindmapWord() {
 
     var html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">';
     html += '<head><meta charset="utf-8"><title>' + result.name + '</title>';
-    html += '<style>body{font-family:"Microsoft YaHei",sans-serif;margin:30px;color:#333}h1{font-size:22px;border-bottom:2px solid #7c3aed;padding-bottom:8px}h2{font-size:16px;margin-top:24px;color:#7c3aed}img{max-width:100%;border-radius:12px}ul{margin-left:20px}li{margin:2px 0}</style>';
+    html += '<style>body{font-family:"Microsoft YaHei",sans-serif;margin:30px;color:#333}h1{font-size:22px;border-bottom:2px solid #374151;padding-bottom:8px}h2{font-size:16px;margin-top:24px;color:#374151}img{max-width:100%;border-radius:12px}ul{margin-left:20px}li{margin:2px 0}</style>';
     html += '</head><body>';
     html += '<h1>' + result.name + '</h1>';
     html += '<p style="color:#888">类型：' + (result.isKnowledge ? '知识导图' : '工作流思维导图') + ' | 节点数：' + nodes.length + ' | 导出时间：' + new Date().toLocaleString() + '</p>';
@@ -2091,16 +3018,16 @@ function quickAddNode(parentId, direction) {
   popup.style.top = Math.max(0, top) + 'px';
   popup.style.left = Math.max(0, left) + 'px';
 
-  popup.innerHTML = '<div style="font-size:0.7rem; color:#9ca3af; margin-bottom:4px">向' + (dirLabels[direction] || direction) + '添加子节点</div>'
+  popup.innerHTML = '<div style="font-size:0.7rem; color:var(--text-tertiary); margin-bottom:4px">向' + (dirLabels[direction] || direction) + '添加子节点</div>'
     + '<input id="quick-add-input" placeholder="节点标题" onkeydown="if(event.key===\'Enter\')confirmQuickAdd()">'
     + '<div style="display:flex; gap:6px; margin:6px 0;" id="quick-shape-select">'
-      + '<button onclick="event.stopPropagation();document.getElementById(\'quick-shape-select\').dataset.shape=\'rounded\';renderQuickShapeBtns()" class="quick-shape-btn active" data-shape="rounded" style="flex:1; padding:3px; border-radius:12px; border:2px solid #8b5cf6; background:#ede9fe; text-align:center; font-size:0.65rem; color:#7c3aed; cursor:pointer;">圆角</button>'
-      + '<button onclick="event.stopPropagation();document.getElementById(\'quick-shape-select\').dataset.shape=\'pill\';renderQuickShapeBtns()" class="quick-shape-btn" data-shape="pill" style="flex:1; padding:3px; border-radius:30px; border:2px solid #e5e7eb; background:#fff; text-align:center; font-size:0.65rem; color:#6b7280; cursor:pointer;">胶囊</button>'
+      + '<button onclick="event.stopPropagation();document.getElementById(\'quick-shape-select\').dataset.shape=\'rounded\';renderQuickShapeBtns()" class="quick-shape-btn quick-opt active" data-shape="rounded" style="border-radius:12px; font-size:0.65rem;">圆角</button>'
+      + '<button onclick="event.stopPropagation();document.getElementById(\'quick-shape-select\').dataset.shape=\'pill\';renderQuickShapeBtns()" class="quick-shape-btn quick-opt" data-shape="pill" style="border-radius:30px; font-size:0.65rem;">胶囊</button>'
     + '</div>'
     + '<div style="display:flex; gap:6px; margin:0 0 6px 0;" id="quick-size-select" data-size="' + (currentMindmapType === 'knowledge' ? 'large' : 'medium') + '">'
-      + '<button onclick="event.stopPropagation();document.getElementById(\'quick-size-select\').dataset.size=\'small\';renderQuickSizeBtns()" class="quick-size-btn" data-size="small" style="flex:1; padding:3px; border-radius:10px; border:2px solid #e5e7eb; background:#fff; text-align:center; font-size:0.6rem; color:#6b7280; cursor:pointer;">小</button>'
-      + '<button onclick="event.stopPropagation();document.getElementById(\'quick-size-select\').dataset.size=\'medium\';renderQuickSizeBtns()" class="quick-size-btn' + (currentMindmapType === 'knowledge' ? '' : ' active') + '" data-size="medium" style="flex:1; padding:3px; border-radius:6px; border:2px solid ' + (currentMindmapType === 'knowledge' ? '#e5e7eb' : '#8b5cf6') + '; background:' + (currentMindmapType === 'knowledge' ? '#fff' : '#ede9fe') + '; text-align:center; font-size:0.6rem; color:' + (currentMindmapType === 'knowledge' ? '#6b7280' : '#7c3aed') + '; cursor:pointer;">中</button>'
-      + '<button onclick="event.stopPropagation();document.getElementById(\'quick-size-select\').dataset.size=\'large\';renderQuickSizeBtns()" class="quick-size-btn' + (currentMindmapType === 'knowledge' ? ' active' : '') + '" data-size="large" style="flex:1; padding:3px; border-radius:6px; border:2px solid ' + (currentMindmapType === 'knowledge' ? '#8b5cf6' : '#e5e7eb') + '; background:' + (currentMindmapType === 'knowledge' ? '#ede9fe' : '#fff') + '; text-align:center; font-size:0.6rem; color:' + (currentMindmapType === 'knowledge' ? '#7c3aed' : '#6b7280') + '; cursor:pointer;">大</button>'
+      + '<button onclick="event.stopPropagation();document.getElementById(\'quick-size-select\').dataset.size=\'small\';renderQuickSizeBtns()" class="quick-size-btn quick-opt" data-size="small" style="border-radius:10px; font-size:0.6rem;">小</button>'
+      + '<button onclick="event.stopPropagation();document.getElementById(\'quick-size-select\').dataset.size=\'medium\';renderQuickSizeBtns()" class="quick-size-btn quick-opt' + (currentMindmapType === 'knowledge' ? '' : ' active') + '" data-size="medium" style="border-radius:6px; font-size:0.6rem;">中</button>'
+      + '<button onclick="event.stopPropagation();document.getElementById(\'quick-size-select\').dataset.size=\'large\';renderQuickSizeBtns()" class="quick-size-btn quick-opt' + (currentMindmapType === 'knowledge' ? ' active' : '') + '" data-size="large" style="border-radius:6px; font-size:0.6rem;">大</button>'
     + '</div>'
     + '<div class="mindmap-quick-add-btns">'
       + '<button class="mindmap-quick-add-confirm" onclick="confirmQuickAdd()">添加</button>'
@@ -2125,15 +3052,7 @@ function renderQuickShapeBtns() {
   var selected = container.dataset.shape || 'rounded';
   var btns = container.querySelectorAll('.quick-shape-btn');
   btns.forEach(function(b) {
-    if (b.dataset.shape === selected) {
-      b.style.border = '2px solid #8b5cf6';
-      b.style.background = '#ede9fe';
-      b.style.color = '#7c3aed';
-    } else {
-      b.style.border = '2px solid #e5e7eb';
-      b.style.background = '#fff';
-      b.style.color = '#6b7280';
-    }
+    b.classList.toggle('active', b.dataset.shape === selected);
   });
 }
 
@@ -2143,15 +3062,7 @@ function renderQuickSizeBtns() {
   var selected = container.dataset.size || 'medium';
   var btns = container.querySelectorAll('.quick-size-btn');
   btns.forEach(function(b) {
-    if (b.dataset.size === selected) {
-      b.style.border = '2px solid #8b5cf6';
-      b.style.background = '#ede9fe';
-      b.style.color = '#7c3aed';
-    } else {
-      b.style.border = '2px solid #e5e7eb';
-      b.style.background = '#fff';
-      b.style.color = '#6b7280';
-    }
+    b.classList.toggle('active', b.dataset.size === selected);
   });
 }
 
@@ -2284,4 +3195,11 @@ function esc(str) {
 init().catch(function(e) {
   console.error('Init failed:', e);
   toast('初始化失败，请刷新页面: ' + (e && e.message ? e.message : String(e)));
+});
+
+// 回到前台时再检查一次到期提醒
+document.addEventListener('visibilitychange', function() {
+  if (document.visibilityState === 'visible' && typeof checkMemoReminders === 'function') {
+    checkMemoReminders();
+  }
 });

@@ -21,6 +21,7 @@ import androidx.core.content.FileProvider;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
+import com.capacitorjs.plugins.localnotifications.LocalNotificationsPlugin;
 import com.getcapacitor.BridgeActivity;
 
 import org.json.JSONObject;
@@ -52,6 +53,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // 本地通知插件直接注册：CI 构建会用空数组覆盖 capacitor.plugins.json，不依赖那个清单
+        registerPlugin(LocalNotificationsPlugin.class);
         super.onCreate(savedInstanceState);
         courseImportLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),

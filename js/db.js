@@ -1,5 +1,5 @@
 const DB_NAME = 'ReviewAppDB';
-const DB_VERSION = 8;
+const DB_VERSION = 9;
 // 其他模块（如刷题存储）共用同一个版本号，避免各处写死后不一致
 window.__DB_VERSION = DB_VERSION;
 
@@ -108,6 +108,13 @@ function upgradeSchema(db, oldVersion, tx) {
         cursor.update(m);
         cursor.continue();
       };
+    }
+  }
+
+  // v9：刷题间隔重复复习队列（qid → 阶数、到期时间）
+  if (oldVersion < 9) {
+    if (!db.objectStoreNames.contains('shua_review')) {
+      db.createObjectStore('shua_review', { keyPath: 'qid' });
     }
   }
 }

@@ -42,7 +42,10 @@
     stats: null,
     statsBanks: [],
     heatYear: new Date().getFullYear(),
-    heatMonth: new Date().getMonth()
+    heatMonth: new Date().getMonth(),
+    reviewData: null,
+    reviewNextText: '',
+    inReview: false
   };
 
   try {
@@ -68,6 +71,7 @@
   function typeLabel(t) { return core().TYPE_LABELS[t] || ''; }
 
   function modeLabel(id) {
+    if (id === 'REVIEW') return '复习';
     var m = core().MODES.find(function (x) { return x.id === id; });
     return m ? m.text : '';
   }
@@ -82,6 +86,7 @@
 
   async function initShua() {
     await ensureRestored();
+    refreshShuaReviewBadge();
     return refreshShuaHeader();
   }
 
@@ -131,8 +136,10 @@
   async function renderShua(page) {
     await ensureRestored();
     await refreshShuaHeader();
+    refreshShuaReviewBadge();
     if (page === 'shua-banks') return renderShuaBanks();
     if (page === 'shua-study') return renderShuaStudy();
+    if (page === 'shua-review') return renderShuaReview();
     if (page === 'shua-wrong') return renderShuaWrong();
     if (page === 'shua-stats') return renderShuaStats();
   }
@@ -501,6 +508,7 @@
     }
     await renderShuaBanks();
     await refreshShuaHeader();
+    refreshShuaReviewBadge();
     toast('已删除');
   }
 
@@ -704,6 +712,7 @@
     S.isCorrect = false;
     S.fillValue = '';
     S.selected = [];
+    S.reviewNextText = '';
     S.showAnswer = s.mode === 'RECITE';
   }
 
@@ -726,6 +735,7 @@
     S.favorite = !!flag.favorite;
     S.killed = !!flag.killed;
     S.starred = !!flag.starred;
+    S.inReview = !!(await store().getReviewItem(q.qid));
     var isRecite = s.mode === 'RECITE';
     var revealed = isRecite || S.answered;
     var subjective = q.type === 'SHORT_ANSWER' || q.type === 'TERM';
@@ -788,6 +798,7 @@
         + '<p class="text-sm font-semibold" style="color: #059669;">答案：' + esc(q.answer) + '</p>'
         + (q.analysis ? '<p class="text-xs mt-1.5 leading-relaxed whitespace-pre-wrap" style="color: var(--text-secondary);">' + esc(q.analysis) + '</p>' : '')
         + (S.answered && S.lastUsedMs ? '<p class="text-[11px] mt-2" style="color: var(--text-tertiary);">本题用时 ' + (S.lastUsedMs / 1000).toFixed(1) + ' 秒</p>' : '')
+        + (S.reviewNextText ? '<p class="text-[11px] mt-2" style="color: var(--shua-accent);">' + esc(S.reviewNextText) + '</p>' : '')
         + '</div>';
     }
     html += '</div></div>';
@@ -804,6 +815,7 @@
     html += '<div class="flex justify-center gap-3 mt-1 flex-wrap">'
       + '<button onclick="shuaToggleFavorite()" class="shua-pill' + (S.favorite ? ' is-accent' : '') + '">' + (S.favorite ? '已收藏' : '收藏') + '</button>'
       + '<button onclick="shuaToggleStar()" class="shua-pill' + (S.starred ? ' is-accent' : '') + '">' + (S.starred ? '已标重点' : '重点') + '</button>'
+      + '<button onclick="shuaToggleReview()" class="shua-pill' + (S.inReview ? ' is-accent' : '') + '">' + (S.inReview ? '移出复习' : '加入复习') + '</button>'
       + '<button onclick="shuaToggleKill()" class="shua-pill' + (S.killed ? ' is-accent' : '') + '">' + (S.killed ? '已斩题' : '斩题') + '</button>'
       + '</div>';
 
@@ -1038,8 +1050,7 @@
     S.answered = true;
     S.isCorrect = !!correct;
     S.showAnswer = true;
-    renderShuaStudy();
-    store().addRecord({
+    await store().addRecord({
       bankId: q.bankId || S.session.bankId,
       qid: q.qid,
       answer: answerText,
@@ -1047,6 +1058,17 @@
       usedMs: usedMs,
       at: Date.now()
     });
+    if (S.session.mode === 'REVIEW') {
+      var item = await store().reviewAnswer(q.qid, !!correct);
+      S.reviewNextText = item
+        ? ('本轮' + (correct ? '答对' : '答错') + ' · 下次复习：' + reviewDueText(item.dueAt, Date.now()))
+        : '';
+    } else if (!correct) {
+      // 普通练习答错自动进复习队列；已在队列里则回到第 0 阶
+      await store().reviewAdd(q.qid, q.bankId || S.session.bankId, true);
+    }
+    if (S.session.mode === 'REVIEW' || !correct) refreshShuaReviewBadge();
+    renderShuaStudy();
     if (S.session.mode === 'SPEED') startAutoNext();
   }
 
@@ -1120,7 +1142,10 @@
   }
 
   async function shuaExitStudy() {
-    if (!await confirmDialog('退出刷题？退出后可在题库里重新开始。')) return;
+    var isReview = !!(S.session && S.session.mode === 'REVIEW');
+    if (!await confirmDialog(isReview
+      ? '结束本轮复习？已答过的题会按排期更新。'
+      : '退出刷题？退出后可在题库里重新开始。')) return;
     clearAutoNext();
     shuaFlushSessionTime();
     store().saveSession(null);
@@ -1128,8 +1153,8 @@
     S.current = null;
     S.examFinished = false;
     S.examReport = null;
-    switchTab('shua-banks');
-    renderShuaBanks();
+    switchTab(isReview ? 'shua-review' : 'shua-banks');
+    if (!isReview) renderShuaBanks();
   }
 
   async function shuaToggleFavorite() {
@@ -1155,7 +1180,29 @@
     if (!q) return;
     S.killed = !S.killed;
     await store().setFlag(q.qid, 'killed', S.killed);
+    if (S.killed) {
+      // 斩题 = 已掌握，不再参与复习
+      await store().reviewRemove(q.qid);
+      S.inReview = false;
+      refreshShuaReviewBadge();
+    }
     toast(S.killed ? '已斩题，标准模式不再出现' : '已恢复');
+    renderShuaStudy();
+  }
+
+  async function shuaToggleReview() {
+    var q = S.current;
+    if (!q) return;
+    if (S.inReview) {
+      await store().reviewRemove(q.qid);
+      S.inReview = false;
+      toast('已移出复习');
+    } else {
+      await store().reviewAdd(q.qid, q.bankId || (S.session && S.session.bankId) || 0, false);
+      S.inReview = true;
+      toast('已加入复习');
+    }
+    refreshShuaReviewBadge();
     renderShuaStudy();
   }
 
@@ -1232,6 +1279,10 @@
       }));
     });
     await Promise.all(tasks);
+    if (wrong.length) {
+      await Promise.all(wrong.map(function (w) { return store().reviewAdd(w.qid, w.bankId, true); }));
+      refreshShuaReviewBadge();
+    }
     var usedSec = Math.max(1, Math.round((Date.now() - s.startedAt) / 1000));
     shuaFlushSessionTime();
     S.examFinished = true;
@@ -1313,6 +1364,154 @@
     if (!questions.length) { toast('本库没有错题'); return; }
     var bank = res[2] || { name: '' };
     startSession(bankId, bank.name, questions, 'SEQUENTIAL', { status: 'WRONG' });
+  }
+
+  // ── 间隔复习 ──────────────────────────────
+  var REVIEW_DAY_MS = 86400000;
+
+  function reviewDueText(dueAt, now) {
+    var diff = (dueAt || 0) - (now || Date.now());
+    if (diff <= 0) {
+      var over = -diff;
+      if (over < 3600000) return '现在可复习';
+      var passDays = Math.floor(over / REVIEW_DAY_MS);
+      return passDays > 0 ? ('已逾期 ' + passDays + ' 天') : '今天到期';
+    }
+    if (diff < 3600000) return Math.max(1, Math.round(diff / 60000)) + ' 分钟后';
+    var hours = Math.round(diff / 3600000);
+    if (hours < 24) return hours + ' 小时后';
+    return Math.ceil(diff / REVIEW_DAY_MS) + ' 天后';
+  }
+
+  function reviewStageLabel(stage) {
+    var steps = store().REVIEW_STEPS || [];
+    if (!stage) return '待巩固';
+    var d = steps[Math.min(stage, steps.length - 1)];
+    return '间隔 ' + d + ' 天';
+  }
+
+  async function loadReviewData() {
+    var res = await Promise.all([store().getReviewList(), store().getBanks()]);
+    var items = res[0] || [];
+    var banks = res[1] || [];
+    var bankMap = {};
+    banks.forEach(function (b) { bankMap[b.id] = b; });
+    var lists = await Promise.all(banks.map(function (b) { return store().getQuestions(b.id); }));
+    var qMap = {};
+    lists.forEach(function (qs) { qs.forEach(function (q) { qMap[q.qid] = q; }); });
+    var now = Date.now();
+    var rows = items
+      .filter(function (r) { return qMap[r.qid]; })
+      .map(function (r) {
+        return { item: r, q: qMap[r.qid], bankName: (bankMap[r.bankId] || {}).name || '' };
+      })
+      .sort(function (a, b) { return (a.item.dueAt || 0) - (b.item.dueAt || 0); });
+    var due = rows.filter(function (x) { return x.item.dueAt <= now; });
+    return { rows: rows, due: due, now: now };
+  }
+
+  async function refreshShuaReviewBadge() {
+    try {
+      var list = await store().getReviewList();
+      var now = Date.now();
+      var due = 0, next = 0;
+      list.forEach(function (r) {
+        if (r.dueAt <= now) due++;
+        else if (!next || r.dueAt < next) next = r.dueAt;
+      });
+      if (typeof window.updateShuaDueBadge === 'function') window.updateShuaDueBadge(due);
+      if (typeof window.JwkzNotify !== 'undefined' && window.JwkzNotify.available()) {
+        window.JwkzNotify.syncReview(due, next, false);
+      }
+    } catch (e) { /* 静默 */ }
+  }
+
+  function reviewHowHtml() {
+    return '<div class="shua-card p-4 mb-4">'
+      + '<p class="text-xs font-semibold mb-1.5" style="color: var(--text-secondary);">排期规则</p>'
+      + '<p class="text-[11px] leading-relaxed" style="color: var(--text-tertiary);">答错后自动进队列；复习时答对，间隔依次拉长到 1、2、4、7、15、30、60 天；答错回到起点，10 分钟后再复习。</p>'
+      + '</div>';
+  }
+
+  async function renderShuaReview() {
+    var root = el('shua-review-root');
+    if (!root) return;
+    var data = await loadReviewData();
+    S.reviewData = data;
+    var due = data.due, rows = data.rows, now = data.now;
+    var html = '';
+
+    if (!rows.length) {
+      html += '<div class="shua-card p-7 text-center">'
+        + '<p class="font-semibold text-sm" style="color: var(--text-primary);">复习队列还是空的</p>'
+        + '<p class="text-xs mt-1.5 leading-relaxed" style="color: var(--text-tertiary);">刷题时答错的题会自动进来，也可以在题目下方点「加入复习」手动加入。</p>'
+        + '</div>'
+        + reviewHowHtml();
+      root.innerHTML = html;
+      return;
+    }
+
+    html += '<div class="shua-card p-5 mb-4">'
+      + '<div class="flex items-end justify-between gap-3">'
+      + '<div><p class="text-xs" style="color: var(--text-tertiary);">今日待复习</p>'
+      + '<p class="text-4xl font-bold leading-none mt-1" style="color: var(--shua-accent);">' + due.length + '</p></div>'
+      + '<div class="text-right"><p class="text-xs" style="color: var(--text-tertiary);">队列总数</p>'
+      + '<p class="text-base font-semibold mt-1" style="color: var(--text-primary);">' + rows.length + ' 题</p></div>'
+      + '</div>';
+    if (due.length) {
+      html += '<button onclick="shuaReviewStart(false)" class="btn-shua w-full py-3 rounded-full text-sm font-semibold mt-4">开始复习（' + due.length + ' 题）</button>';
+      if (rows.length > due.length) {
+        html += '<button onclick="shuaReviewStart(true)" class="shua-plain-btn w-full mt-2">提前复习其余 ' + (rows.length - due.length) + ' 题</button>';
+      }
+    } else {
+      html += '<p class="text-xs mt-4 text-center" style="color: var(--text-tertiary);">今天到期的都复习完了，'
+        + esc(reviewDueText(rows[0].item.dueAt, now)) + '再来</p>'
+        + '<button onclick="shuaReviewStart(true)" class="shua-plain-btn w-full mt-3">提前复习全部 ' + rows.length + ' 题</button>';
+    }
+    html += '</div>';
+
+    html += reviewHowHtml();
+
+    html += '<div class="shua-card p-5">'
+      + '<p class="text-sm font-bold mb-3" style="color: var(--text-primary);">队列明细</p>'
+      + '<div class="space-y-2.5">'
+      + rows.map(function (x) {
+        var r = x.item;
+        var sub = [reviewStageLabel(r.stage), reviewDueText(r.dueAt, now)];
+        if (x.bankName) sub.unshift(x.bankName);
+        return '<div class="flex items-start gap-2.5">'
+          + '<button class="flex-1 min-w-0 text-left" onclick="shuaOpenReviewItem(' + r.qid + ',' + (r.bankId || 0) + ')">'
+          + '<span class="block text-xs leading-relaxed truncate" style="color: var(--text-secondary);">' + esc(x.q.stem.slice(0, 60)) + '</span>'
+          + '<span class="block text-[11px] mt-0.5" style="color: var(--text-tertiary);">' + esc(sub.join(' · ')) + '</span>'
+          + '</button>'
+          + '<button class="shua-pill shrink-0" onclick="shuaReviewRemove(' + r.qid + ')">移出</button>'
+          + '</div>';
+      }).join('')
+      + '</div></div>';
+
+    root.innerHTML = html;
+  }
+
+  async function shuaReviewStart(early) {
+    var data = S.reviewData || await loadReviewData();
+    var list = early ? data.rows : data.due;
+    if (!list.length) { toast('没有待复习的题'); return; }
+    var questions = list.map(function (x) { return x.q; });
+    startSession(null, '复习队列', questions, 'REVIEW', { status: 'REVIEW' });
+    // 明确在复习时申请一次通知权限，后续到期才能提醒到通知栏
+    if (typeof window.JwkzNotify !== 'undefined' && window.JwkzNotify.available()) {
+      window.JwkzNotify.requestPermission().then(function () { refreshShuaReviewBadge(); });
+    }
+  }
+
+  async function shuaReviewRemove(qid) {
+    await store().reviewRemove(qid);
+    refreshShuaReviewBadge();
+    renderShuaReview();
+  }
+
+  function shuaOpenReviewItem(qid, bankId) {
+    shuaOpenDetail(qid, bankId);
   }
 
   // ── 统计 ──────────────────────────────────
@@ -2014,6 +2213,12 @@
   window.renderShuaStudy = renderShuaStudy;
   window.renderShuaWrong = renderShuaWrong;
   window.renderShuaStats = renderShuaStats;
+  window.renderShuaReview = renderShuaReview;
+  window.shuaReviewStart = shuaReviewStart;
+  window.shuaReviewRemove = shuaReviewRemove;
+  window.shuaOpenReviewItem = shuaOpenReviewItem;
+  window.shuaToggleReview = shuaToggleReview;
+  window.refreshShuaReviewBadge = refreshShuaReviewBadge;
   window.shuaPauseAutoNext = shuaPauseAutoNext;
   window.shuaFlushSessionTime = shuaFlushSessionTime;
   window.shuaToggleAutoPause = shuaToggleAutoPause;

@@ -92,16 +92,20 @@ function announcePick(items) {
   return null;
 }
 
-async function checkAnnouncement() {
-  var res;
-  try {
-    res = await fetch(ANNOUNCE_URL + '?t=' + Date.now(), { cache: 'no-store' });
-  } catch (e) {
-    return; // 离线或跨域失败时静默跳过，不影响启动
+// 启动阶段多个模块都要读 announce.json，共用一次请求
+var announceSharedPromise = null;
+function announceFetchShared() {
+  if (!announceSharedPromise) {
+    announceSharedPromise = fetch(ANNOUNCE_URL + '?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (res) { return (res && res.ok) ? res.json() : null; })
+      .catch(function () { return null; });
   }
-  if (!res || !res.ok) return;
-  var data;
-  try { data = await res.json(); } catch (e) { return; }
+  return announceSharedPromise;
+}
+
+async function checkAnnouncement() {
+  var data = await announceFetchShared();
+  if (!data) return; // 离线或跨域失败时静默跳过，不影响启动
   var items = Array.isArray(data) ? data : [data];
   var picked = announcePick(items);
   if (picked) showAnnouncement(picked);
