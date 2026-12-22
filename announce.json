@@ -1,17 +1,17 @@
 {
   "_help": "改完提交即可推送到客户端。id 变化才算一条新公告；title 为空则不显示；minVersion 表示只在低于该版本的客户端上显示；version 写新版本号、notes 写该版本更新内容（版本页展示，换行分隔）、urls 写下载地址数组（按顺序尝试，第一个最快）时，旧版本客户端会在公告里看到「发现新版本」，版本页会显示更新内容和安装按钮。usageEndpoint 是匿名使用统计的上报地址（填 Cloudflare Worker 的根地址，留空则客户端完全不上报）。",
-  "id": 25,
-  "title": "v1.3.2 已发布",
-  "body": "刷题新增间隔复习，备忘、复习与番茄钟支持系统通知提醒。",
-  "notes": "刷题新增「复习」标签：答错的题自动进入间隔复习队列，按 1/2/4/7/15/30/60 天排期，答错回到 10 分钟后再练\n首页刷题卡片显示今日待复习数量，复习页可查看队列、提前复习与移出\n支持系统通知提醒：备忘到点、复习到期、番茄钟结束都会在通知栏提醒\n通知权限在首次使用相关功能时申请，不想要可在系统设置中关闭",
+  "id": 26,
+  "title": "v1.3.3 已发布",
+  "body": "「资料管理」更名为「资料阅读器」，Word / PPT 支持滑动翻页，新增 PPTX 预览。",
+  "notes": "「资料管理」更名为「资料阅读器」\n阅读 Word 与 PPT 时支持单指左右或上下滑动翻页，同时保留底部按钮与页码\n新增 .pptx 文本预览，按幻灯片分页展示\nWord 文档按屏幕高度自动分页，一次只显示一页",
   "button": "",
-  "url": "https://gh-proxy.org/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.2/shiyongbujian-v1.3.2.apk",
+  "url": "https://gh-proxy.org/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.3/shiyongbujian-v1.3.3.apk",
   "urls": [
-    "https://gh-proxy.org/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.2/shiyongbujian-v1.3.2.apk",
+    "https://gh-proxy.org/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.3/shiyongbujian-v1.3.3.apk",
     "https://hhhky.github.io/shiyongbujian/apk/latest.apk",
-    "https://github.com/hhhky/shiyongbujian/releases/download/v1.3.2/shiyongbujian-v1.3.2.apk"
+    "https://github.com/hhhky/shiyongbujian/releases/download/v1.3.3/shiyongbujian-v1.3.3.apk"
   ],
-  "version": "1.3.2",
+  "version": "1.3.3",
   "minVersion": "",
   "force": false,
   "usageEndpoint": ""
