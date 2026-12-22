@@ -14,7 +14,7 @@ const COLORS = [
   '#3b82f6','#60a5fa','#6366f1','#8b5cf6','#7c3aed','#6d28d9'
 ];
 
-const APP_VERSION = '1.3.2';
+const APP_VERSION = '1.3.3';
 let selectedColor = COLORS[0];
 let selectedFile = null;
 let selectedUploadCat = null;
@@ -27,6 +27,11 @@ let previewFileId = null;
 let zoomLevel = 1;
 let pinchDist0 = 0;
 let pinchZoom0 = 1;
+// 预览翻页：kind 取 pdf / word / ppt，total 为总页数，index 从 0 开始
+let previewPager = { kind: '', total: 0, index: 0 };
+let wordPages = [];
+let pptSlides = [];
+let previewSwipe = null;
 
 // ── Widget Registry ────────────────────────
 // 图标统一用内联 SVG：系统 emoji 在不同手机上字体不同，尺寸与造型都不可控。
@@ -70,7 +75,7 @@ const WIDGETS = [
     ]
   },
   {
-    id: 'review', name: '资料管理', icon: WIDGET_ICONS.folder, desc: '分类管理、上传和预览各类资料', color: '#8b5cf6',
+    id: 'review', name: '资料阅读器', icon: WIDGET_ICONS.folder, desc: '分类管理、上传和阅读各类资料', color: '#8b5cf6',
     tabs: [
       { id: 'categories', name: '分类管理', shortName: '分类', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>' },
       { id: 'files', name: '资料列表', shortName: '资料', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>' },
@@ -462,6 +467,12 @@ function updateThemeSelection() {
 
 // 各版本的更新内容：版本页展示当前安装版本对应的条目
 var APP_CHANGELOG = {
+  '1.3.3': [
+    '「资料管理」更名为「资料阅读器」',
+    '阅读 Word 与 PPT 时支持单指左右或上下滑动翻页，同时保留底部按钮与页码',
+    '新增 .pptx 文本预览，按幻灯片分页展示',
+    'Word 文档按屏幕高度自动分页，一次只显示一页'
+  ],
   '1.3.2': [
     '刷题新增「复习」标签：答错的题自动进入间隔复习队列，按 1/2/4/7/15/30/60 天排期，答错回到 10 分钟后再练',
     '首页刷题卡片显示今日待复习数量，复习页可查看队列、提前复习与移出',
@@ -1078,15 +1089,21 @@ function onWheelZoom(e) {
   }
 }
 
-// Pinch-to-zoom (mobile)
+// Pinch-to-zoom (mobile) + 单指左右/上下滑动翻页
 function onPreviewTouchStart(e) {
   if (e.touches.length === 2) {
     e.preventDefault();
+    previewSwipe = null;
     pinchDist0 = Math.hypot(
       e.touches[0].clientX - e.touches[1].clientX,
       e.touches[0].clientY - e.touches[1].clientY
     );
     pinchZoom0 = zoomLevel;
+    return;
+  }
+  if (e.touches.length === 1) {
+    var t = e.touches[0];
+    previewSwipe = { x: t.clientX, y: t.clientY, t: Date.now() };
   }
 }
 function onPreviewTouchMove(e) {
@@ -1104,6 +1121,28 @@ function onPreviewTouchEnd(e) {
   if (e.touches.length < 2) {
     pinchDist0 = 0;
   }
+  if (!previewSwipe) return;
+  if (e.touches.length > 0) return;
+  var t = e.changedTouches && e.changedTouches[0];
+  var s = previewSwipe;
+  previewSwipe = null;
+  if (!t || previewPager.total < 2) return;
+  var dx = t.clientX - s.x;
+  var dy = t.clientY - s.y;
+  if (Date.now() - s.t > 900) return;
+  var adx = Math.abs(dx), ady = Math.abs(dy);
+  if (adx < 50 && ady < 50) return;
+  var content = document.getElementById('preview-content');
+  if (!content) return;
+  if (adx >= ady) {
+    // 放大后可以横向滚动时，滑动交给滚动，不翻页
+    if (content.scrollWidth > content.clientWidth + 4) return;
+    if (dx < 0) previewNextPage(); else previewPrevPage();
+  } else {
+    // 页面内容可上下滚动时，纵向滑动保留给滚动
+    if (content.scrollHeight > content.clientHeight + 4) return;
+    if (dy < 0) previewNextPage(); else previewPrevPage();
+  }
 }
 
 // ── Upload ────────────────────────────────
@@ -1113,7 +1152,7 @@ function onFileSelected(input) {
 
   // Validate file type
   var ext = file.name.toLowerCase().split('.').pop();
-  var supported = ['pdf','doc','docx','xls','xlsx','jpg','jpeg','png','gif','webp','bmp'];
+  var supported = ['pdf','doc','docx','ppt','pptx','xls','xlsx','jpg','jpeg','png','gif','webp','bmp'];
   var isImage = file.type.startsWith('image/');
   if (supported.indexOf(ext) === -1 && !isImage) {
     toast('不支持的文件格式 (.{})'.replace('{}', ext));
@@ -1233,34 +1272,73 @@ async function previewFile(id) {
   document.getElementById('preview-title').textContent = file.name;
   document.getElementById('preview-controls').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
+  previewPager = { kind: '', total: 0, index: 0 };
+  wordPages = [];
+  pptSlides = [];
   setZoom(1);
+  setPreviewPager(0);
 
   var cat = getFileCategory(file.type, file.name);
   if (cat === 'pdf') {
-    document.getElementById('btn-prev-page').classList.remove('hidden');
-    document.getElementById('btn-next-page').classList.remove('hidden');
-    document.getElementById('pdf-page-indicator').style.display = '';
-    document.getElementById('ctl-sep').style.display = '';
     await renderPdf(file.data);
   } else if (cat === 'word') {
-    document.getElementById('btn-prev-page').classList.add('hidden');
-    document.getElementById('btn-next-page').classList.add('hidden');
-    document.getElementById('pdf-page-indicator').style.display = 'none';
-    document.getElementById('ctl-sep').style.display = 'none';
     renderWord(file.data, file.name);
   } else if (cat === 'excel') {
-    document.getElementById('btn-prev-page').classList.add('hidden');
-    document.getElementById('btn-next-page').classList.add('hidden');
-    document.getElementById('pdf-page-indicator').style.display = 'none';
-    document.getElementById('ctl-sep').style.display = 'none';
     renderExcel(file.data, file.name);
+  } else if (cat === 'ppt') {
+    renderPpt(file.data, file.name);
   } else {
-    document.getElementById('btn-prev-page').classList.add('hidden');
-    document.getElementById('btn-next-page').classList.add('hidden');
-    document.getElementById('pdf-page-indicator').style.display = 'none';
-    document.getElementById('ctl-sep').style.display = 'none';
     renderImage(file.data, file.type);
   }
+}
+
+function setPreviewPager(total, index) {
+  previewPager.total = total || 0;
+  previewPager.index = index || 0;
+  var show = previewPager.total > 1;
+  var prev = document.getElementById('btn-prev-page');
+  var next = document.getElementById('btn-next-page');
+  var ind = document.getElementById('pdf-page-indicator');
+  var sep = document.getElementById('ctl-sep');
+  if (prev) prev.classList.toggle('hidden', !show);
+  if (next) next.classList.toggle('hidden', !show);
+  if (ind) ind.style.display = show ? '' : 'none';
+  if (sep) sep.style.display = show ? '' : 'none';
+  updatePagerIndicator();
+}
+
+function updatePagerIndicator() {
+  var ind = document.getElementById('pdf-page-indicator');
+  if (!ind) return;
+  ind.textContent = previewPager.total ? ((previewPager.index + 1) + '/' + previewPager.total) : '';
+}
+
+function previewNextPage() {
+  previewGoPage(previewPager.index + 1);
+}
+
+function previewPrevPage() {
+  previewGoPage(previewPager.index - 1);
+}
+
+function previewGoPage(idx) {
+  if (!previewPager.total) return;
+  if (idx < 0) idx = 0;
+  if (idx > previewPager.total - 1) idx = previewPager.total - 1;
+  if (idx === previewPager.index && previewPager.kind !== 'pdf') return;
+  if (previewPager.kind === 'pdf') {
+    if (idx === pdfCurrentPage - 1) return;
+    pdfCurrentPage = idx + 1;
+    renderPdfPage(idx + 1);
+  } else if (previewPager.kind === 'word') {
+    renderWordPage(idx);
+  } else if (previewPager.kind === 'ppt') {
+    renderPptSlide(idx);
+  }
+  previewPager.index = idx;
+  updatePagerIndicator();
+  var content = document.getElementById('preview-content');
+  if (content) { content.scrollTop = 0; content.scrollLeft = 0; }
 }
 
 async function renderPdf(data) {
@@ -1268,8 +1346,11 @@ async function renderPdf(data) {
   pdfCurrentPage = 1;
   try {
     pdfDoc = await pdfjsLib.getDocument({ data }).promise;
+    previewPager.kind = 'pdf';
+    previewPager.total = pdfDoc.numPages;
+    previewPager.index = 0;
     await renderPdfPage(1);
-    updatePdfIndicator();
+    setPreviewPager(pdfDoc.numPages, 0);
   } catch (e) {
     document.getElementById('preview-content').innerHTML = '<div class="text-red-400 text-sm">PDF 加载失败</div>';
   }
@@ -1313,17 +1394,17 @@ async function renderPdfPage(pageNum) {
 }
 
 function updatePdfIndicator() {
-  document.getElementById('pdf-page-indicator').textContent =
-    pdfCurrentPage + '/' + (pdfDoc ? pdfDoc.numPages : 1);
+  if (previewPager.kind === 'pdf') {
+    previewPager.index = Math.max(0, pdfCurrentPage - 1);
+    updatePagerIndicator();
+  }
 }
 
 function prevPdfPage() {
-  if (pdfCurrentPage <= 1) return;
-  renderPdfPage(pdfCurrentPage - 1);
+  previewPrevPage();
 }
 function nextPdfPage() {
-  if (!pdfDoc || pdfCurrentPage >= pdfDoc.numPages) return;
-  renderPdfPage(pdfCurrentPage + 1);
+  previewNextPage();
 }
 
 function renderImage(data, type) {
@@ -1353,7 +1434,17 @@ async function renderWord(data, name) {
         "r[style-name='Emphasis'] => em"
       ]
     }).then(function(result) {
-      container.innerHTML = '<div class="doc-paper rounded-[20px] p-4 md:p-6 max-w-3xl mx-auto word-preview" style="zoom:' + zoomLevel + '">' + result.value + '</div>';
+      container.innerHTML = '<div class="doc-paper rounded-[20px] p-4 md:p-6 max-w-3xl mx-auto word-preview" id="word-paper" style="zoom:' + zoomLevel + '"></div>';
+      var paper = document.getElementById('word-paper');
+      if (paper) {
+        paper.innerHTML = result.value || '';
+        paginateWord(paper);
+      }
+      previewPager.kind = 'word';
+      previewPager.total = wordPages.length;
+      previewPager.index = 0;
+      renderWordPage(0);
+      setPreviewPager(wordPages.length, 0);
       if (result.messages && result.messages.length > 0) {
         console.warn('Mammoth warnings:', result.messages);
       }
@@ -1363,6 +1454,193 @@ async function renderWord(data, name) {
   } catch (e) {
     container.innerHTML = '<div class="bg-white rounded-[20px] p-6 max-w-lg mx-auto text-center"><p class="text-red-500 text-sm">Word 解析失败</p><p class="text-gray-400 text-xs mt-2">' + esc(String(e)) + '</p></div>';
   }
+}
+
+// 按可视高度把 Word 内容切成若干页，返回每页 HTML
+function paginateWord(paper) {
+  var container = document.getElementById('preview-content');
+  var nodes = Array.prototype.slice.call(paper.childNodes);
+  paper.innerHTML = '';
+  wordPages = [];
+  var cs = getComputedStyle(container);
+  var pcs = getComputedStyle(paper);
+  var padV = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0)
+    + (parseFloat(pcs.paddingTop) || 0) + (parseFloat(pcs.paddingBottom) || 0);
+  var avail = (container.clientHeight || 600) - padV - 6;
+  if (avail < 160) avail = Math.max(200, (window.innerHeight || 600) * 0.6);
+  var cur = document.createElement('div');
+  cur.className = 'word-page';
+  paper.appendChild(cur);
+  nodes.forEach(function(node) {
+    if (node.nodeType === 3 && !node.textContent.trim()) return;
+    cur.appendChild(node);
+    if (cur.offsetHeight > avail && cur.childNodes.length > 1) {
+      var last = cur.lastChild;
+      cur.removeChild(last);
+      cur = document.createElement('div');
+      cur.className = 'word-page';
+      paper.appendChild(cur);
+      cur.appendChild(last);
+    }
+  });
+  var pageEls = paper.querySelectorAll('.word-page');
+  for (var i = 0; i < pageEls.length; i++) wordPages.push(pageEls[i].innerHTML);
+  if (!wordPages.length) wordPages.push('<p>（空白文档）</p>');
+}
+
+function renderWordPage(idx) {
+  var container = document.getElementById('preview-content');
+  var paper = document.getElementById('word-paper');
+  if (!paper) return;
+  paper.innerHTML = wordPages[idx] || '';
+  previewPager.index = idx;
+  updatePagerIndicator();
+}
+
+// ── PPT 预览（.pptx 文本）──────────────────
+async function renderPpt(data, name) {
+  var container = document.getElementById('preview-content');
+  container.innerHTML = '<div class="text-white text-sm">正在加载 PPT 预览组件...</div>';
+  var ext = (name || '').toLowerCase().split('.').pop();
+  if (ext !== 'pptx') {
+    container.innerHTML = '<div class="bg-white rounded-[20px] p-6 max-w-lg mx-auto text-center"><p class="text-gray-600 text-sm">.ppt 格式无法直接预览</p><p class="text-gray-400 text-xs mt-2">请用 PowerPoint 打开后另存为 .pptx 格式再上传</p></div>';
+    return;
+  }
+  try {
+    var zip = unzipIndex(data);
+    pptSlides = await extractPptSlides(zip);
+    if (!pptSlides.length) {
+      container.innerHTML = '<div class="bg-white rounded-[20px] p-6 max-w-lg mx-auto text-center"><p class="text-gray-600 text-sm">没有找到 PPT 文字内容</p></div>';
+      return;
+    }
+    previewPager.kind = 'ppt';
+    previewPager.total = pptSlides.length;
+    previewPager.index = 0;
+    renderPptSlide(0);
+    setPreviewPager(pptSlides.length, 0);
+  } catch (e) {
+    container.innerHTML = '<div class="bg-white rounded-[20px] p-6 max-w-lg mx-auto text-center"><p class="text-red-500 text-sm">PPT 解析失败</p><p class="text-gray-400 text-xs mt-2">' + esc(String(e)) + '</p></div>';
+  }
+}
+
+// 最小 ZIP 读取：只用于从 pptx 中取幻灯片 XML，解压走系统自带的 DecompressionStream
+function unzipIndex(buf) {
+  var u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  var eocd = -1;
+  for (var i = u8.length - 22; i >= Math.max(0, u8.length - 22 - 65535); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('不是有效的 PPT 文件');
+  var count = dv.getUint16(eocd + 10, true);
+  var p = dv.getUint32(eocd + 16, true);
+  var map = {};
+  var td = new TextDecoder('utf-8');
+  for (var n = 0; n < count; n++) {
+    if (p + 46 > u8.length || dv.getUint32(p, true) !== 0x02014b50) break;
+    var method = dv.getUint16(p + 10, true);
+    var compSize = dv.getUint32(p + 20, true);
+    var nameLen = dv.getUint16(p + 28, true);
+    var extraLen = dv.getUint16(p + 30, true);
+    var commentLen = dv.getUint16(p + 32, true);
+    var localOff = dv.getUint32(p + 42, true);
+    var name = td.decode(u8.subarray(p + 46, p + 46 + nameLen));
+    map[name] = { method: method, compSize: compSize, localOff: localOff };
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return { u8: u8, dv: dv, map: map };
+}
+
+async function unzipText(zip, name) {
+  var e = zip.map[name];
+  if (!e) return null;
+  var p = e.localOff;
+  if (zip.dv.getUint32(p, true) !== 0x04034b50) throw new Error('PPT 文件损坏');
+  var nameLen = zip.dv.getUint16(p + 26, true);
+  var extraLen = zip.dv.getUint16(p + 28, true);
+  var start = p + 30 + nameLen + extraLen;
+  var data = zip.u8.subarray(start, start + e.compSize);
+  var td = new TextDecoder('utf-8');
+  if (e.method === 0) return td.decode(data);
+  if (e.method === 8) {
+    if (typeof DecompressionStream === 'undefined') throw new Error('当前系统不支持 PPT 预览');
+    var stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return td.decode(new Uint8Array(await new Response(stream).arrayBuffer()));
+  }
+  throw new Error('不支持的压缩格式');
+}
+
+async function extractPptSlides(zip) {
+  var order = [];
+  try {
+    var presXml = await unzipText(zip, 'ppt/presentation.xml');
+    var relsXml = await unzipText(zip, 'ppt/_rels/presentation.xml.rels');
+    if (presXml && relsXml) {
+      var map = {};
+      var re = /<Relationship\b[^>]*>/g, m;
+      while ((m = re.exec(relsXml))) {
+        var id = (m[0].match(/\bId="([^"]+)"/) || [])[1];
+        var target = (m[0].match(/\bTarget="([^"]+)"/) || [])[1];
+        if (id && target) map[id] = target;
+      }
+      var re2 = /<p:sldId\b[^>]*>/g, m2;
+      while ((m2 = re2.exec(presXml))) {
+        var rid = (m2[0].match(/\br:id="([^"]+)"/) || [])[1];
+        var t = rid && map[rid];
+        if (!t) continue;
+        if (t.charAt(0) === '/') t = t.slice(1);
+        else t = 'ppt/' + t.replace(/^\.\//, '');
+        order.push(t);
+      }
+    }
+  } catch (e) { /* 回退到按文件名排序 */ }
+  if (!order.length) {
+    Object.keys(zip.map).forEach(function(path) {
+      if (/^ppt\/slides\/slide\d+\.xml$/.test(path)) order.push(path);
+    });
+    order.sort(function(a, b) {
+      var na = parseInt((a.match(/(\d+)\.xml$/) || [0, 0])[1], 10);
+      var nb = parseInt((b.match(/(\d+)\.xml$/) || [0, 0])[1], 10);
+      return na - nb;
+    });
+  }
+  var slides = [];
+  for (var i = 0; i < order.length; i++) {
+    var xml = await unzipText(zip, order[i]);
+    if (!xml) continue;
+    slides.push({ lines: pptXmlLines(xml) });
+  }
+  return slides;
+}
+
+function pptXmlDecode(s) {
+  return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+}
+
+function pptXmlLines(xml) {
+  var lines = [];
+  var paras = String(xml).split('</a:p>');
+  paras.forEach(function(chunk) {
+    var texts = [], re = /<a:t[^>]*>([\s\S]*?)<\/a:t>/g, m;
+    while ((m = re.exec(chunk))) texts.push(pptXmlDecode(m[1]));
+    var line = texts.join('').trim();
+    if (line) lines.push(line);
+  });
+  return lines;
+}
+
+function renderPptSlide(idx) {
+  var container = document.getElementById('preview-content');
+  var slide = pptSlides[idx] || { lines: [] };
+  var body = slide.lines.length
+    ? slide.lines.map(function(l) { return '<p>' + esc(l) + '</p>'; }).join('')
+    : '<p>（此页没有文字）</p>';
+  container.innerHTML = '<div class="doc-paper rounded-[20px] p-5 md:p-7 max-w-3xl mx-auto word-preview" id="ppt-paper" style="zoom:' + zoomLevel + '">'
+    + '<p class="text-[11px] mb-2" style="color: #9ca3af;">第 ' + (idx + 1) + ' 页</p>'
+    + body
+    + '</div>';
+  previewPager.index = idx;
+  updatePagerIndicator();
 }
 
 async function renderExcel(data, name) {
@@ -1411,6 +1689,10 @@ function closePreview() {
   previewFileId = null;
   zoomLevel = 1;
   pinchDist0 = 0;
+  previewPager = { kind: '', total: 0, index: 0 };
+  wordPages = [];
+  pptSlides = [];
+  previewSwipe = null;
 }
 
 async function deletePreviewFile() {
@@ -1444,10 +1726,12 @@ function getFileCategory(type, name) {
   if (type === 'application/pdf') return 'pdf';
   if (type.startsWith('image/')) return 'image';
   if (type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || type === 'application/msword') return 'word';
+  if (type === 'application/vnd.openxmlformats-officedocument.presentationml.presentation' || type === 'application/vnd.ms-powerpoint') return 'ppt';
   if (type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' || type === 'application/vnd.ms-excel') return 'excel';
   // Fallback by extension if MIME is generic
   const ext = (name || '').toLowerCase().split('.').pop();
   if (ext === 'docx' || ext === 'doc') return 'word';
+  if (ext === 'pptx' || ext === 'ppt') return 'ppt';
   if (ext === 'xlsx' || ext === 'xls') return 'excel';
   return 'unknown';
 }
@@ -1457,6 +1741,7 @@ function getFileIcon(type, name) {
   if (cat === 'pdf') return '📕';
   if (cat === 'image') return '🖼️';
   if (cat === 'word') return '📝';
+  if (cat === 'ppt') return '📽️';
   if (cat === 'excel') return '📊';
   return '📎';
 }

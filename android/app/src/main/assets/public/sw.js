@@ -1,4 +1,4 @@
-const CACHE = 'review-v37';
+const CACHE = 'review-v38';
 
 // Cache all local files on install
 self.addEventListener('install', e => {
