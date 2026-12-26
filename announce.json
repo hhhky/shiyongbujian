@@ -1,17 +1,17 @@
 {
   "_help": "改完提交即可推送到客户端。id 变化才算一条新公告；title 为空则不显示；minVersion 表示只在低于该版本的客户端上显示；version 写新版本号、notes 写该版本更新内容（版本页展示，换行分隔）、urls 写下载地址数组（按顺序尝试，第一个最快）时，旧版本客户端会在公告里看到「发现新版本」，版本页会显示更新内容和安装按钮。usageEndpoint 是匿名使用统计的上报地址（填 Cloudflare Worker 的根地址，留空则客户端完全不上报）。",
-  "id": 30,
-  "title": "v1.3.7 已发布",
-  "body": "自习室同步节奏与在线状态优化：每 5 分钟同步一次，离线成员保留在房间并显示离线。",
-  "notes": "自习室改为每 5 分钟自动同步一次，页面不再显示同步间隔与连接状态\n房间成员改为显示「在线 / 专注中 / 离线」，离线成员会保留在房间里，只有主动离开才会移除",
+  "id": 31,
+  "title": "v1.3.8 已发布",
+  "body": "新增「个人主页」：邮箱 + 密码注册登录，可设置昵称与头像，作为自习室里的显示身份。",
+  "notes": "「关于」新增个人主页：支持邮箱 + 密码注册登录，一个邮箱一个账号，可修改昵称与表情头像\n自习室改为使用账号的昵称和头像作为显示身份，未登录时引导先注册登录\n密码仅保存加盐哈希；忘记密码可联系开发者重置（重置后旧登录会全部失效）\n介绍页补充账号与自习室相关数据说明",
   "button": "",
-  "url": "https://gh-proxy.org/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.7/shiyongbujian-v1.3.7.apk",
+  "url": "https://gh-proxy.org/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.8/shiyongbujian-v1.3.8.apk",
   "urls": [
-    "https://gh-proxy.org/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.7/shiyongbujian-v1.3.7.apk",
+    "https://gh-proxy.org/https://github.com/hhhky/shiyongbujian/releases/download/v1.3.8/shiyongbujian-v1.3.8.apk",
     "https://hhhky.github.io/shiyongbujian/apk/latest.apk",
-    "https://github.com/hhhky/shiyongbujian/releases/download/v1.3.7/shiyongbujian-v1.3.7.apk"
+    "https://github.com/hhhky/shiyongbujian/releases/download/v1.3.8/shiyongbujian-v1.3.8.apk"
   ],
-  "version": "1.3.7",
+  "version": "1.3.8",
   "minVersion": "",
   "force": false,
   "usageEndpoint": "https://jwkzdesk.dpdns.org"
