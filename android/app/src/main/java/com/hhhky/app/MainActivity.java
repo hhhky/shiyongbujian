@@ -63,7 +63,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LocalNotificationsPlugin.class);
         super.onCreate(savedInstanceState);
         // 正式包关闭 WebView 远程调试，防止通过 adb / Chrome DevTools 附加查看页面代码与接口
-        if (!BuildConfig.DEBUG) {
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
             WebView.setWebContentsDebuggingEnabled(false);
         }
         saveDocLauncher = registerForActivityResult(
