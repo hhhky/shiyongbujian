@@ -1665,6 +1665,69 @@
     }
     .rp-btn-ghost { background: rgba(128, 128, 128, 0.12); color: var(--text-primary); }
     .rp-tip { text-align: center; font-size: 11px; color: var(--text-tertiary); margin-top: 12px; }
+
+    /* ── 自习室 ── */
+    .sr-card { padding: 16px; border-radius: 24px; }
+    .sr-label { display: block; font-size: 12px; font-weight: 600; color: var(--card-subtext); margin-bottom: 6px; }
+    .sr-input {
+      width: 100%; padding: 11px 14px; border-radius: 14px; font-size: 14px; box-sizing: border-box;
+      color: var(--text-primary); background: rgba(128, 128, 128, 0.10);
+      border: 1px solid rgba(128, 128, 128, 0.18); outline: none;
+    }
+    .sr-input:focus { border-color: var(--focus-accent-line); }
+    .sr-input::placeholder { color: var(--text-tertiary); }
+    .sr-code-input {
+      text-align: center; font-size: 22px; font-weight: 700; letter-spacing: 6px; text-transform: uppercase;
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+    }
+    .sr-code-card { padding: 20px 16px; border-radius: 24px; text-align: center; margin-bottom: 16px; }
+    .sr-code-label { font-size: 12px; color: var(--card-subtext); }
+    .sr-code {
+      font-size: 34px; font-weight: 800; letter-spacing: 8px; padding-left: 8px; margin: 6px 0 14px;
+      color: var(--card-text); font-family: ui-monospace, Menlo, Consolas, monospace;
+    }
+    .sr-code-actions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+    .sr-mini-btn {
+      padding: 8px 16px; border-radius: 999px; border: none; font-size: 13px; font-weight: 600; cursor: pointer;
+      background: rgba(128, 128, 128, 0.12); color: var(--text-primary);
+    }
+    .sr-mini-btn.primary {
+      background: var(--focus-gradient); color: var(--focus-accent-onsolid);
+      box-shadow: 0 8px 18px -10px var(--focus-glow);
+    }
+    .sr-conn { font-size: 11px; color: var(--text-tertiary); margin-top: 12px; }
+    .sr-conn.is-error { color: #ef4444; }
+    .sr-member {
+      display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 18px; margin-bottom: 10px;
+      background: var(--card-bg); backdrop-filter: var(--card-backdrop); -webkit-backdrop-filter: var(--card-backdrop);
+      border: var(--card-border); box-shadow: var(--card-box-shadow);
+    }
+    .sr-member.is-self { border-color: var(--focus-accent-line); }
+    .sr-avatar {
+      width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0; color: #fff;
+      font-size: 17px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+    }
+    .sr-member-main { flex: 1; min-width: 0; }
+    .sr-member-name {
+      display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700;
+      color: var(--card-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .sr-me-tag {
+      font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px; flex-shrink: 0;
+      background: var(--focus-accent-soft); color: var(--focus-accent-solid);
+    }
+    .sr-member-sub { font-size: 11px; color: var(--card-subtext); margin-top: 2px; }
+    .sr-status {
+      font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px; flex-shrink: 0;
+      background: rgba(128, 128, 128, 0.12); color: var(--text-secondary);
+    }
+    .sr-status.is-focus { background: var(--focus-accent-soft); color: var(--focus-accent-solid); }
+    .sr-leave {
+      width: 100%; height: 44px; border-radius: 999px; margin-top: 16px; cursor: pointer;
+      border: 1px solid rgba(239, 68, 68, 0.3); background: rgba(239, 68, 68, 0.08);
+      color: #ef4444; font-size: 14px; font-weight: 600;
+    }
+    .sr-tip { font-size: 11px; line-height: 1.7; color: var(--text-tertiary); margin-top: 14px; }
   </style>
   <link rel="manifest" href="manifest.json">
 </head>
@@ -1765,6 +1828,52 @@
               <button class="rp-btn rp-btn-primary" onclick="reportShare()">分享海报</button>
             </div>
             <p class="rp-tip">海报包含专注时长、打卡天数、答题与待办完成情况</p>
+          </div>
+        </div>
+
+        <!-- Study Room Page -->
+        <div id="page-studyroom" class="page p-4 md:p-8 lg:p-10" style="padding-bottom: calc(1rem + 100px + var(--sab));">
+          <div class="max-w-md mx-auto">
+            <div class="mb-4">
+              <h2 style="color: var(--text-primary);" class="title-gradient text-lg md:text-xl font-bold">自习室</h2>
+              <p class="text-xs text-gray-400 mt-0.5">创建或加入房间，和同学一起专注</p>
+            </div>
+            <div id="sr-entry">
+              <div class="sr-card widget-card-outer mb-3">
+                <label class="sr-label" for="sr-nickname">我的昵称</label>
+                <input id="sr-nickname" class="sr-input" maxlength="12" placeholder="输入昵称，最多 12 个字" autocomplete="off">
+              </div>
+              <div class="sr-card widget-card-outer mb-3">
+                <h3 class="font-bold text-[15px] mb-1" style="color: var(--card-text);">创建自习室</h3>
+                <p class="text-[11px] mb-3" style="color: var(--card-subtext);">生成 6 位房间码，发给同学即可加入</p>
+                <button id="sr-create-btn" class="rp-btn rp-btn-primary w-full" onclick="srCreateRoom()">创建房间</button>
+              </div>
+              <div class="sr-card widget-card-outer mb-3">
+                <h3 class="font-bold text-[15px] mb-1" style="color: var(--card-text);">加入自习室</h3>
+                <p class="text-[11px] mb-3" style="color: var(--card-subtext);">输入同学发来的 6 位房间码</p>
+                <input id="sr-code-input" class="sr-input sr-code-input mb-3" maxlength="6" placeholder="房间码" autocomplete="off" autocapitalize="characters" oninput="srOnCodeInput()">
+                <button id="sr-join-btn" class="rp-btn rp-btn-ghost w-full" onclick="srJoinRoom()">加入房间</button>
+              </div>
+              <p class="sr-tip">自习室只显示昵称、今日专注时长和是否在专注，不提供聊天；保持 App 打开并开启专注计时，同学就能看到你正在学习。关闭 App 约 45 秒后会自动离线。</p>
+            </div>
+            <div id="sr-room" class="hidden">
+              <div class="sr-code-card widget-card-outer">
+                <div class="sr-code-label">房间码</div>
+                <div class="sr-code" id="sr-room-code">------</div>
+                <div class="sr-code-actions">
+                  <button class="sr-mini-btn" onclick="srCopyCode()">复制房间码</button>
+                  <button class="sr-mini-btn primary" onclick="srShareCode()">邀请同学</button>
+                </div>
+                <div class="sr-conn" id="sr-conn">正在连接…</div>
+              </div>
+              <div class="flex items-center justify-between mb-2 px-1">
+                <h3 class="font-bold text-[14px]" style="color: var(--text-primary);">房间成员 <span id="sr-member-count" class="font-normal" style="color: var(--text-tertiary);"></span></h3>
+                <span class="text-[11px]" style="color: var(--text-tertiary);">每 10 秒自动同步</span>
+              </div>
+              <div id="sr-members"></div>
+              <button class="sr-leave" onclick="srLeaveRoom()">离开房间</button>
+              <p class="sr-tip">去「专注」里开启计时后，房间成员会看到你处于「专注中」；离开房间或长时间无响应后会自动从成员列表移除。</p>
+            </div>
           </div>
         </div>
 
@@ -1889,13 +1998,14 @@
             <ul class="text-sm leading-relaxed space-y-2.5" style="color: var(--card-subtext);">
               <li><strong style="color: var(--card-text);">专注</strong>：正计时与番茄钟、任务管理、学习时长统计、打卡日历与热力图。</li>
               <li><strong style="color: var(--card-text);">资料阅读器</strong>：分类整理并阅读 PDF、图片、Word、Excel、PPT 等资料；平板可用手写笔在 PDF、图片上批注，也可以新建手写笔记本，支持导出合并批注的 PDF。</li>
+              <li><strong style="color: var(--card-text);">自习室</strong>：用 6 位房间码和同学一起自习，实时看到彼此是否在专注与今日专注时长，不提供聊天。</li>
               <li><strong style="color: var(--card-text);">备忘录</strong>：记录待办事项，配合日历查看安排。</li>
               <li><strong style="color: var(--card-text);">今日战况与学习报告</strong>：首页汇总当日专注、刷题、待办完成与待复习错题，学习报告可按本日、本周、本月或自定义范围生成海报，保存或分享。</li>
               <li><strong style="color: var(--card-text);">思维导图</strong>：梳理工作流与知识结构，可导出图片分享。</li>
               <li><strong style="color: var(--card-text);">AI 小助手</strong>：正在测试中，敬请期待。</li>
             </ul>
             <p class="text-sm leading-relaxed mt-4" style="color: var(--card-subtext);">提供玻璃、白色、暖色调、天空蓝、青草绿、樱花粉与曜石黑多套主题，支持安装为 PWA，也可以直接使用 Android 安装包；版本更新可在 App 内后台下载并跳转安装。</p>
-            <p class="text-sm leading-relaxed mt-3" style="color: var(--card-subtext);">App 会以匿名方式统计每日使用人数与各部件的使用次数，只包含随机生成的设备标识、版本号和点击计数，不涉及任何个人内容，仅用于了解功能受欢迎程度。</p>
+            <p class="text-sm leading-relaxed mt-3" style="color: var(--card-subtext);">App 会以匿名方式统计每日使用人数与各部件的使用次数，只包含随机生成的设备标识、版本号和点击计数，不涉及任何个人内容，仅用于了解功能受欢迎程度。使用自习室时，昵称、今日专注时长与是否在专注会发送到服务器并仅在当前房间内展示，离开房间后即删除。</p>
           </div>
         </div>
 
@@ -2632,9 +2742,10 @@
     <!-- Home bottom switch bar -->
     <div id="home-switch-bar" class="fixed bottom-3 left-4 right-4 z-50 mx-auto flex justify-center" style="margin-bottom: var(--sab);">
       <div class="flex rounded-2xl p-1 gap-1" style="background: var(--nav-bg); backdrop-filter: var(--card-backdrop); -webkit-backdrop-filter: var(--card-backdrop); box-shadow: var(--nav-shadow);">
-        <button onclick="switchHomeTab('widgets')" id="home-switch-widgets" class="px-5 py-2 rounded-xl text-sm font-semibold transition-all" style="background: rgba(0,0,0,0.06); color: var(--text-primary);">部件</button>
-        <button onclick="switchHomeTab('ai')" id="home-switch-ai" class="px-5 py-2 rounded-xl text-sm font-medium transition-all" style="color: var(--text-secondary);">AI 小助手</button>
-        <button onclick="switchHomeTab('about')" id="home-switch-about" class="px-5 py-2 rounded-xl text-sm font-medium transition-all" style="color: var(--text-secondary);">关于</button>
+        <button onclick="switchHomeTab('widgets')" id="home-switch-widgets" class="px-4 py-2 rounded-xl text-sm font-semibold transition-all whitespace-nowrap" style="background: rgba(0,0,0,0.06); color: var(--text-primary);">部件</button>
+        <button onclick="switchHomeTab('studyroom')" id="home-switch-studyroom" class="px-4 py-2 rounded-xl text-sm font-medium transition-all whitespace-nowrap" style="color: var(--text-secondary);">自习室</button>
+        <button onclick="switchHomeTab('ai')" id="home-switch-ai" class="px-4 py-2 rounded-xl text-sm font-medium transition-all whitespace-nowrap" style="color: var(--text-secondary);">AI 小助手</button>
+        <button onclick="switchHomeTab('about')" id="home-switch-about" class="px-4 py-2 rounded-xl text-sm font-medium transition-all whitespace-nowrap" style="color: var(--text-secondary);">关于</button>
       </div>
     </div>
     <nav id="bottom-nav" class="bottom-nav md:hidden fixed bottom-3 left-4 right-4 z-50 mx-auto max-w-sm hidden" style="background: var(--nav-bg); backdrop-filter: var(--card-backdrop); -webkit-backdrop-filter: var(--card-backdrop); border-radius: 24px; box-shadow: var(--nav-shadow); margin-bottom: var(--sab);">
@@ -3153,6 +3264,7 @@
   <script src="js/ink.js"></script>
   <script src="js/notebook.js"></script>
   <script src="js/report.js"></script>
+  <script src="js/studyroom.js"></script>
   <script src="js/app.js"></script>
   <script src="js/tap.js"></script>
   <script src="js/announce.js"></script>

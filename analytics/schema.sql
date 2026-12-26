@@ -48,3 +48,34 @@ CREATE INDEX IF NOT EXISTS idx_widget_daily_date ON widget_daily (date);
 CREATE INDEX IF NOT EXISTS idx_widget_devices_date ON widget_devices (date);
 CREATE INDEX IF NOT EXISTS idx_session_seen_date ON session_seen (date);
 CREATE INDEX IF NOT EXISTS idx_devices_first_date ON devices (first_date);
+
+-- 自习室：只存房间码、匿名设备 ID、昵称、专注状态与今日专注秒数
+CREATE TABLE IF NOT EXISTS rooms (
+  code TEXT PRIMARY KEY,
+  owner TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_active INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS room_members (
+  room TEXT NOT NULL,
+  device TEXT NOT NULL,
+  nickname TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'idle',
+  focus_sec INTEGER NOT NULL DEFAULT 0,
+  joined_at INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL,
+  PRIMARY KEY (room, device)
+);
+
+CREATE INDEX IF NOT EXISTS idx_rooms_owner ON rooms (owner);
+CREATE INDEX IF NOT EXISTS idx_rooms_last_active ON rooms (last_active);
+CREATE INDEX IF NOT EXISTS idx_room_members_last_seen ON room_members (last_seen);
+
+-- 每台设备每天建房间次数：防止反复建房间刷接口
+CREATE TABLE IF NOT EXISTS room_create_daily (
+  device TEXT NOT NULL,
+  date TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (device, date)
+);

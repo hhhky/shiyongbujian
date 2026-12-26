@@ -12,7 +12,7 @@
  * 不记录任何内容、账号、位置信息。
  */
 
-const WIDGET_ALLOW = ['focus', 'schedule', 'shua', 'review', 'memo', 'mindmap'];
+const WIDGET_ALLOW = ['focus', 'schedule', 'shua', 'review', 'memo', 'mindmap', 'studyroom'];
 const MAX_WIDGET_COUNT = 500;
 
 const WIDGET_NAMES = {
@@ -21,8 +21,19 @@ const WIDGET_NAMES = {
   shua: '刷题',
   review: '资料',
   memo: '备忘',
-  mindmap: '导图'
+  mindmap: '导图',
+  studyroom: '自习室'
 };
+
+// 自习室：房间码不含容易混淆的 0/O/1/I，心跳超过 45 秒视为离线
+const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ROOM_CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;
+const ROOM_MEMBER_TTL = 45 * 1000;
+const ROOM_SYNC_MIN_INTERVAL = 2500;
+const ROOM_MAX_MEMBERS = 30;
+const ROOM_CREATE_DAILY = 8;
+const ROOM_STALE_CLEANUP = 10 * 60 * 1000;
+const ROOM_IDLE_TTL = 24 * 3600 * 1000;
 
 function corsHeaders() {
   return {
@@ -36,7 +47,7 @@ function corsHeaders() {
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8' }, corsHeaders())
+    headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, corsHeaders())
   });
 }
 
@@ -357,6 +368,250 @@ function adminPage() {
 </html>`;
 }
 
+// ── 自习室 ────────────────────────────────────
+
+async function parseBody(request) {
+  try {
+    const body = await request.json();
+    return (body && typeof body === 'object') ? body : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function cleanNickname(v, device) {
+  let s = typeof v === 'string' ? v : '';
+  s = s.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12);
+  if (!s) s = '同学' + device.slice(-2);
+  return s;
+}
+
+function cleanRoomCode(v) {
+  if (typeof v !== 'string') return '';
+  const c = v.trim().toUpperCase();
+  return ROOM_CODE_RE.test(c) ? c : '';
+}
+
+function cleanStatus(v) {
+  return v === 'focus' ? 'focus' : 'idle';
+}
+
+function cleanFocusSec(v) {
+  const n = Number(v);
+  if (!isFinite(n) || n < 0) return 0;
+  return Math.min(86400 * 3, Math.round(n));
+}
+
+function randomRoomCode() {
+  const buf = new Uint8Array(6);
+  crypto.getRandomValues(buf);
+  let s = '';
+  for (let i = 0; i < 6; i++) s += ROOM_ALPHABET[buf[i] % ROOM_ALPHABET.length];
+  return s;
+}
+
+function roomMemberInput(body) {
+  const device = cleanId(body.device, 64);
+  if (!device) return { error: json({ ok: false, error: 'bad_device' }, 400) };
+  return {
+    device,
+    nickname: cleanNickname(body.nickname, device),
+    status: cleanStatus(body.status),
+    focusSec: cleanFocusSec(body.focusSec)
+  };
+}
+
+async function roomSnapshot(env, code, device, now) {
+  const res = await env.DB.prepare(
+    'SELECT nickname, status, focus_sec, joined_at, device FROM room_members ' +
+    'WHERE room = ? AND last_seen >= ? ORDER BY joined_at ASC, nickname ASC'
+  ).bind(code, now - ROOM_MEMBER_TTL).all();
+  const members = (res.results || []).map((r) => ({
+    nickname: r.nickname,
+    status: r.status === 'focus' ? 'focus' : 'idle',
+    focusSec: r.focus_sec || 0,
+    self: r.device === device
+  }));
+  return members;
+}
+
+async function handleRoomCreate(request, env) {
+  const body = await parseBody(request);
+  if (!body) return json({ ok: false, error: 'bad_json' }, 400);
+  const input = roomMemberInput(body);
+  if (input.error) return input.error;
+  const { device, nickname, status, focusSec } = input;
+  const now = Date.now();
+
+  try {
+    const today = cstDate();
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM room_members WHERE last_seen < ?').bind(now - ROOM_STALE_CLEANUP),
+      env.DB.prepare(
+        'DELETE FROM rooms WHERE last_active < ? AND NOT EXISTS (SELECT 1 FROM room_members m WHERE m.room = rooms.code)'
+      ).bind(now - ROOM_IDLE_TTL),
+      env.DB.prepare('DELETE FROM room_create_daily WHERE date < ?').bind(cstDate(7))
+    ]);
+
+    const created = await env.DB.prepare(
+      'SELECT count FROM room_create_daily WHERE device = ? AND date = ?'
+    ).bind(device, today).first();
+    if (created && created.count >= ROOM_CREATE_DAILY) {
+      return json({ ok: false, error: 'too_many_rooms' }, 429);
+    }
+
+    let code = '';
+    for (let i = 0; i < 6; i++) {
+      const candidate = randomRoomCode();
+      const exists = await env.DB.prepare('SELECT 1 AS x FROM rooms WHERE code = ?').bind(candidate).first();
+      if (!exists) { code = candidate; break; }
+    }
+    if (!code) return json({ ok: false, error: 'server_busy' }, 503);
+
+    const oldRooms = await env.DB.prepare('SELECT room FROM room_members WHERE device = ?').bind(device).all();
+    const stmts = [];
+    (oldRooms.results || []).forEach((r) => {
+      stmts.push(env.DB.prepare('DELETE FROM room_members WHERE room = ? AND device = ?').bind(r.room, device));
+      stmts.push(env.DB.prepare(
+        'DELETE FROM rooms WHERE code = ? AND NOT EXISTS (SELECT 1 FROM room_members m WHERE m.room = rooms.code)'
+      ).bind(r.room));
+    });
+    stmts.push(env.DB.prepare(
+      'INSERT INTO room_create_daily (device, date, count) VALUES (?, ?, 1) ' +
+      'ON CONFLICT(device, date) DO UPDATE SET count = count + 1'
+    ).bind(device, today));
+    stmts.push(env.DB.prepare(
+      'INSERT INTO rooms (code, owner, created_at, last_active) VALUES (?, ?, ?, ?)'
+    ).bind(code, device, now, now));
+    stmts.push(env.DB.prepare(
+      'INSERT INTO room_members (room, device, nickname, status, focus_sec, joined_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    ).bind(code, device, nickname, status, focusSec, now, now));
+    await env.DB.batch(stmts);
+
+    const members = await roomSnapshot(env, code, device, now);
+    return json({ ok: true, room: code, members, now });
+  } catch (e) {
+    return json({ ok: false, error: 'db_error' }, 500);
+  }
+}
+
+async function handleRoomJoin(request, env) {
+  const body = await parseBody(request);
+  if (!body) return json({ ok: false, error: 'bad_json' }, 400);
+  const input = roomMemberInput(body);
+  if (input.error) return input.error;
+  const { device, nickname, status, focusSec } = input;
+  const code = cleanRoomCode(body.room);
+  if (!code) return json({ ok: false, error: 'bad_room' }, 400);
+  const now = Date.now();
+
+  try {
+    const roomRow = await env.DB.prepare('SELECT code FROM rooms WHERE code = ?').bind(code).first();
+    if (!roomRow) return json({ ok: false, error: 'room_not_found' }, 404);
+
+    const active = await env.DB.prepare(
+      'SELECT COUNT(*) AS n FROM room_members WHERE room = ? AND last_seen >= ?'
+    ).bind(code, now - ROOM_MEMBER_TTL).first();
+    const existing = await env.DB.prepare(
+      'SELECT 1 AS x FROM room_members WHERE room = ? AND device = ?'
+    ).bind(code, device).first();
+    if (!existing && active && active.n >= ROOM_MAX_MEMBERS) {
+      return json({ ok: false, error: 'room_full' }, 409);
+    }
+
+    const oldRooms = await env.DB.prepare(
+      'SELECT room FROM room_members WHERE device = ? AND room <> ?'
+    ).bind(device, code).all();
+    const stmts = [
+      env.DB.prepare('DELETE FROM room_members WHERE room = ? AND last_seen < ?').bind(code, now - ROOM_MEMBER_TTL)
+    ];
+    (oldRooms.results || []).forEach((r) => {
+      stmts.push(env.DB.prepare('DELETE FROM room_members WHERE room = ? AND device = ?').bind(r.room, device));
+      stmts.push(env.DB.prepare(
+        'DELETE FROM rooms WHERE code = ? AND NOT EXISTS (SELECT 1 FROM room_members m WHERE m.room = rooms.code)'
+      ).bind(r.room));
+    });
+    stmts.push(env.DB.prepare(
+      'INSERT INTO room_members (room, device, nickname, status, focus_sec, joined_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?) ' +
+      'ON CONFLICT(room, device) DO UPDATE SET nickname = excluded.nickname, status = excluded.status, ' +
+      'focus_sec = excluded.focus_sec, last_seen = excluded.last_seen'
+    ).bind(code, device, nickname, status, focusSec, now, now));
+    stmts.push(env.DB.prepare('UPDATE rooms SET last_active = ? WHERE code = ?').bind(now, code));
+    await env.DB.batch(stmts);
+
+    const members = await roomSnapshot(env, code, device, now);
+    return json({ ok: true, room: code, members, now });
+  } catch (e) {
+    return json({ ok: false, error: 'db_error' }, 500);
+  }
+}
+
+async function handleRoomSync(request, env) {
+  const body = await parseBody(request);
+  if (!body) return json({ ok: false, error: 'bad_json' }, 400);
+  const input = roomMemberInput(body);
+  if (input.error) return input.error;
+  const { device, nickname, status, focusSec } = input;
+  const code = cleanRoomCode(body.room);
+  if (!code) return json({ ok: false, error: 'bad_room' }, 400);
+  const now = Date.now();
+
+  try {
+    const [roomRes, memberRes] = await env.DB.batch([
+      env.DB.prepare('SELECT code FROM rooms WHERE code = ?').bind(code),
+      env.DB.prepare(
+        'SELECT nickname, status, focus_sec, last_seen FROM room_members WHERE room = ? AND device = ?'
+      ).bind(code, device)
+    ]);
+    const room = roomRes.results && roomRes.results[0];
+    if (!room) return json({ ok: false, error: 'room_closed' }, 404);
+    const m = memberRes.results && memberRes.results[0];
+    if (!m) return json({ ok: false, error: 'not_member' }, 404);
+
+    const changed = m.nickname !== nickname || m.status !== status || m.focus_sec !== focusSec;
+    const stale = (now - m.last_seen) >= ROOM_MEMBER_TTL;
+    if (changed || stale || (now - m.last_seen) >= ROOM_SYNC_MIN_INTERVAL) {
+      await env.DB.batch([
+        env.DB.prepare(
+          'UPDATE room_members SET nickname = ?, status = ?, focus_sec = ?, last_seen = ? WHERE room = ? AND device = ?'
+        ).bind(nickname, status, focusSec, now, code, device),
+        env.DB.prepare(
+          'DELETE FROM room_members WHERE room = ? AND device <> ? AND last_seen < ?'
+        ).bind(code, device, now - ROOM_MEMBER_TTL),
+        env.DB.prepare('UPDATE rooms SET last_active = ? WHERE code = ?').bind(now, code)
+      ]);
+    }
+
+    const members = await roomSnapshot(env, code, device, now);
+    return json({ ok: true, room: code, members, now });
+  } catch (e) {
+    return json({ ok: false, error: 'db_error' }, 500);
+  }
+}
+
+async function handleRoomLeave(request, env) {
+  const body = await parseBody(request);
+  if (!body) return json({ ok: false, error: 'bad_json' }, 400);
+  const device = cleanId(body.device, 64);
+  if (!device) return json({ ok: false, error: 'bad_device' }, 400);
+  const code = cleanRoomCode(body.room);
+  if (!code) return json({ ok: false, error: 'bad_room' }, 400);
+  const now = Date.now();
+
+  try {
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM room_members WHERE room = ? AND last_seen < ?').bind(code, now - ROOM_MEMBER_TTL),
+      env.DB.prepare('DELETE FROM room_members WHERE room = ? AND device = ?').bind(code, device),
+      env.DB.prepare(
+        'DELETE FROM rooms WHERE code = ? AND NOT EXISTS (SELECT 1 FROM room_members m WHERE m.room = rooms.code)'
+      ).bind(code)
+    ]);
+    return json({ ok: true });
+  } catch (e) {
+    return json({ ok: false, error: 'db_error' }, 500);
+  }
+}
+
 async function handleAdmin(env, url) {
   const token = url.searchParams.get('token') || '';
   if (!env.ADMIN_TOKEN || token !== env.ADMIN_TOKEN) {
@@ -374,6 +629,10 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders() });
     }
     if (url.pathname === '/api/usage' && request.method === 'POST') return handleUsage(request, env);
+    if (url.pathname === '/api/room/create' && request.method === 'POST') return handleRoomCreate(request, env);
+    if (url.pathname === '/api/room/join' && request.method === 'POST') return handleRoomJoin(request, env);
+    if (url.pathname === '/api/room/sync' && request.method === 'POST') return handleRoomSync(request, env);
+    if (url.pathname === '/api/room/leave' && request.method === 'POST') return handleRoomLeave(request, env);
     if (url.pathname === '/api/stats' && request.method === 'GET') return handleStats(env, url);
     if (url.pathname === '/admin' && request.method === 'GET') return handleAdmin(env, url);
     if (url.pathname === '/') {

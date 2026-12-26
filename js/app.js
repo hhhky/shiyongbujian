@@ -14,7 +14,7 @@ const COLORS = [
   '#3b82f6','#60a5fa','#6366f1','#8b5cf6','#7c3aed','#6d28d9'
 ];
 
-const APP_VERSION = '1.3.5';
+const APP_VERSION = '1.3.4';
 let selectedColor = COLORS[0];
 let selectedFile = null;
 let selectedUploadCat = null;
@@ -285,9 +285,11 @@ function handleAndroidBack() {
   if (currentWidget) { goHome(); return true; }
   // 5. 关于二级页退回关于首页
   if (currentAboutItem) { backToAbout(); return true; }
-  // 6. 首页的「关于」页退回「部件」页
+  // 6. 首页的「关于」/「自习室」页退回「部件」页
   var aboutPage = document.getElementById('page-about');
   if (aboutPage && aboutPage.classList.contains('active')) { switchHomeTab('widgets'); return true; }
+  var studyPage = document.getElementById('page-studyroom');
+  if (studyPage && studyPage.classList.contains('active')) { switchHomeTab('widgets'); return true; }
   // 7. 已经在首页，交给系统退出
   return false;
 }
@@ -377,15 +379,18 @@ function renderAboutSidebar(active) {
 function switchHomeTab(tab) {
   var widgetsBtn = document.getElementById('home-switch-widgets');
   var aboutBtn = document.getElementById('home-switch-about');
+  var srBtn = document.getElementById('home-switch-studyroom');
   var aiBtn = document.getElementById('home-switch-ai');
   var homePage = document.getElementById('page-home');
   var aboutPage = document.getElementById('page-about');
+  var studyPage = document.getElementById('page-studyroom');
 
   // AI 小助手目前只作为一级入口占位，点击只弹测试提示
   if (tab === 'ai') {
     showAiBetaModal();
     return;
   }
+  if (tab !== 'about' && tab !== 'studyroom') tab = 'widgets';
 
   if (aiBtn) {
     aiBtn.style.background = 'transparent';
@@ -393,28 +398,43 @@ function switchHomeTab(tab) {
     aiBtn.style.fontWeight = '500';
   }
 
+  var tabBtns = { widgets: widgetsBtn, studyroom: srBtn, about: aboutBtn };
+  Object.keys(tabBtns).forEach(function(k) {
+    var b = tabBtns[k];
+    if (!b) return;
+    var on = k === tab;
+    b.style.background = on ? 'rgba(0,0,0,0.06)' : 'transparent';
+    b.style.color = on ? 'var(--text-primary)' : 'var(--text-tertiary)';
+    b.style.fontWeight = on ? '600' : '500';
+  });
+
+  if (homePage) homePage.classList.remove('active');
+  if (aboutPage) aboutPage.classList.remove('active');
+  if (studyPage) studyPage.classList.remove('active');
+
   if (tab === 'about') {
-    homePage.classList.remove('active');
-    aboutPage.classList.add('active');
-    animatePageIn(aboutPage, true);
-    widgetsBtn.style.background = 'transparent';
-    widgetsBtn.style.color = 'var(--text-tertiary)';
-    widgetsBtn.style.fontWeight = '500';
-    aboutBtn.style.background = 'rgba(0,0,0,0.06)';
-    aboutBtn.style.color = 'var(--text-primary)';
-    aboutBtn.style.fontWeight = '600';
+    if (aboutPage) {
+      aboutPage.classList.add('active');
+      animatePageIn(aboutPage, true);
+    }
+    if (typeof updateHomeBadge === 'function') updateHomeBadge();
     updateAboutVersion();
     updateThemeSelection();
+  } else if (tab === 'studyroom') {
+    if (typeof usageCountWidget === 'function') usageCountWidget('studyroom');
+    if (studyPage) {
+      studyPage.classList.add('active');
+      animatePageIn(studyPage, true);
+    }
+    if (typeof srOnEnter === 'function') srOnEnter();
+    if (typeof srRefreshBadge === 'function') srRefreshBadge();
   } else {
-    aboutPage.classList.remove('active');
-    homePage.classList.add('active');
-    animatePageIn(homePage, false);
-    aboutBtn.style.background = 'transparent';
-    aboutBtn.style.color = 'var(--text-tertiary)';
-    aboutBtn.style.fontWeight = '500';
-    widgetsBtn.style.background = 'rgba(0,0,0,0.06)';
-    widgetsBtn.style.color = 'var(--text-primary)';
-    widgetsBtn.style.fontWeight = '600';
+    if (homePage) {
+      homePage.classList.add('active');
+      animatePageIn(homePage, false);
+    }
+    if (typeof updateHomeBadge === 'function') updateHomeBadge();
+    if (typeof refreshHomeBoard === 'function') refreshHomeBoard();
   }
 }
 
@@ -479,6 +499,12 @@ function updateThemeSelection() {
 
 // 各版本的更新内容：版本页展示当前安装版本对应的条目
 var APP_CHANGELOG = {
+  '1.3.6': [
+    '新增「自习室」：位于首页底部一级导航，可用 6 位房间码创建或加入房间，和同学一起专注',
+    '房间内实时显示成员昵称、在线状态、是否在专注与今日专注时长，每 10 秒自动同步，断线自动重连',
+    '重新打开 App 会自动回到上次加入的房间；支持复制/邀请房间码与离开房间',
+    '自习室不提供聊天，介绍页补充了相关数据说明'
+  ],
   '1.3.5': [
     '首页新增「今日战况」：汇总今日专注、刷题、待办完成与待复习错题',
     '新增学习报告：支持本日、本周、本月与自定义日期，生成海报并保存或分享到其他应用',
@@ -672,6 +698,8 @@ async function init() {
   if (typeof refreshHomeBoard === 'function') refreshHomeBoard();
   // 匿名使用统计：地址来自远程公告，未配置时不发任何请求
   if (typeof usageInit === 'function') usageInit();
+  // 自习室：恢复上次加入的房间，保持在线心跳
+  if (typeof srInit === 'function') srInit();
 }
 
 async function refreshAll() {
