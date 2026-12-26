@@ -123,3 +123,17 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
 
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions (user_id);
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions (expires_at);
+
+-- 热更新清单：App 启动后向 Worker 查询最新网页资源包（只更新网页层，不改原生）
+CREATE TABLE IF NOT EXISTS hot_updates (
+  platform TEXT NOT NULL DEFAULT 'android',
+  version TEXT NOT NULL,
+  urls TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0,
+  notes TEXT NOT NULL DEFAULT '',
+  min_native_code INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (platform, version)
+);

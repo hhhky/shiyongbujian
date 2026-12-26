@@ -59,6 +59,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // 热更新：在 super.onCreate 之前决定本次加载内置包还是已下载的热更包
+        HotUpdater.prepare(getApplicationContext());
         // 本地通知插件直接注册：CI 构建会用空数组覆盖 capacitor.plugins.json，不依赖那个清单
         registerPlugin(LocalNotificationsPlugin.class);
         super.onCreate(savedInstanceState);
@@ -166,6 +168,7 @@ public class MainActivity extends BridgeActivity {
         webView.addJavascriptInterface(new HapticBridge(), "AndroidHaptic");
         webView.addJavascriptInterface(new CourseImportBridge(), "AndroidCourseImport");
         webView.addJavascriptInterface(new FileBridge(), "AndroidFile");
+        webView.addJavascriptInterface(new HotUpdaterBridge(), "AndroidUpdater");
     }
 
     /** 在页面里执行一段 JS（主线程），用于把下载进度/结果回传 */
@@ -311,6 +314,44 @@ public class MainActivity extends BridgeActivity {
                     callJs("window.onFileSaved && window.onFileSaved(false, '分享失败')");
                 }
             });
+        }
+    }
+
+    /**
+     * 网页层热更新桥：通知就绪、读取当前版本、后台下载并校验新资源包。
+     * 实际下载/解压/回滚逻辑在 HotUpdater，这里只负责线程切换与结果回传。
+     */
+    private class HotUpdaterBridge {
+
+        @JavascriptInterface
+        public void notifyReady() {
+            HotUpdater.markReady(getApplicationContext());
+        }
+
+        @JavascriptInterface
+        public String getCurrentVersion() {
+            return HotUpdater.currentVersion(getApplicationContext());
+        }
+
+        @JavascriptInterface
+        public int getNativeVersionCode() {
+            return HotUpdater.currentVersionCode(getApplicationContext());
+        }
+
+        @JavascriptInterface
+        public void downloadAndStage(final String urlsCsv, final String version, final String sha256) {
+            new Thread(() -> {
+                String err;
+                try {
+                    err = HotUpdater.stage(getApplicationContext(), urlsCsv, version, sha256);
+                } catch (Exception e) {
+                    err = "stage_error";
+                }
+                callJs("window.onHotUpdateStatus && window.onHotUpdateStatus("
+                        + (err.isEmpty() ? "true" : "false")
+                        + ", " + JSONObject.quote(version == null ? "" : version)
+                        + ", " + JSONObject.quote(err) + ")");
+            }).start();
         }
     }
 

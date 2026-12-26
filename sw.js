@@ -1,4 +1,4 @@
-const CACHE = 'review-v49';
+const CACHE = 'review-v50';
 
 // Cache all local files on install
 self.addEventListener('install', e => {
@@ -13,6 +13,7 @@ self.addEventListener('install', e => {
         './icon-180.png',
         './icon-maskable-512.png',
         './js/app.js',
+        './js/updater.js',
         './js/guard.js',
         './js/app-main.js',
         './js/tap.js',

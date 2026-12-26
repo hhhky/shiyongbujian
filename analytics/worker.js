@@ -1041,6 +1041,85 @@ async function handleRoomLeave(request, env) {
   }
 }
 
+// ── 热更新清单：App 查询最新网页层资源包；管理端发布/下线 ──────────
+async function handleAppUpdate(env, url) {
+  const platformRaw = (url.searchParams.get('platform') || 'android').replace(/[^a-z0-9_-]/gi, '').slice(0, 16);
+  const platform = platformRaw || 'android';
+  const nativeRaw = parseInt(url.searchParams.get('native') || '0', 10);
+  const nativeCode = isFinite(nativeRaw) && nativeRaw > 0 ? nativeRaw : 0;
+  try {
+    const row = await env.DB.prepare(
+      'SELECT version, urls, sha256, size, notes, min_native_code, created_at FROM hot_updates ' +
+      'WHERE platform = ? AND active = 1 AND min_native_code <= ? ORDER BY created_at DESC LIMIT 1'
+    ).bind(platform, nativeCode).first();
+    if (!row) return json({ ok: true, update: null });
+    let urls = [];
+    try { urls = JSON.parse(row.urls || '[]'); } catch (e) { urls = []; }
+    if (!Array.isArray(urls)) urls = [];
+    urls = urls.filter((u) => typeof u === 'string' && /^https:\/\//.test(u)).slice(0, 4);
+    if (!urls.length || !row.sha256) return json({ ok: true, update: null });
+    return json({
+      ok: true,
+      update: {
+        version: row.version,
+        urls,
+        sha256: row.sha256,
+        size: row.size || 0,
+        notes: row.notes || '',
+        minNativeCode: row.min_native_code || 0,
+        createdAt: row.created_at || 0
+      }
+    });
+  } catch (e) {
+    return json({ ok: true, update: null });
+  }
+}
+
+async function handleAdminHotUpdate(request, env, url) {
+  const token = request.headers.get('X-Admin-Token') || url.searchParams.get('token') || '';
+  if (!env.ADMIN_TOKEN || token !== env.ADMIN_TOKEN) return json({ ok: false, error: 'unauthorized' }, 401);
+  if (request.method === 'GET') {
+    try {
+      const res = await env.DB.prepare(
+        'SELECT platform, version, urls, sha256, size, notes, min_native_code, active, created_at FROM hot_updates ORDER BY created_at DESC LIMIT 50'
+      ).all();
+      return json({ ok: true, updates: res.results || [] });
+    } catch (e) {
+      return json({ ok: false, error: 'db_error' }, 500);
+    }
+  }
+  const body = await parseBody(request);
+  if (!body) return json({ ok: false, error: 'bad_json' }, 400);
+  const platform = (typeof body.platform === 'string' && /^[a-z0-9_-]{1,16}$/i.test(body.platform)) ? body.platform : 'android';
+  const version = (typeof body.version === 'string' && /^[0-9]+\.[0-9]+\.[0-9]+$/.test(body.version)) ? body.version : '';
+  if (!version) return json({ ok: false, error: 'bad_version' }, 400);
+  const urls = Array.isArray(body.urls) ? body.urls.filter((u) => typeof u === 'string' && /^https:\/\//.test(u)).slice(0, 4) : [];
+  if (!urls.length) return json({ ok: false, error: 'bad_urls' }, 400);
+  const sha256 = (typeof body.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(body.sha256)) ? body.sha256.toLowerCase() : '';
+  if (!sha256) return json({ ok: false, error: 'bad_sha256' }, 400);
+  const size = Math.max(0, Math.min(200 * 1024 * 1024, parseInt(body.size, 10) || 0));
+  const notes = typeof body.notes === 'string' ? body.notes.slice(0, 1000) : '';
+  const minNativeCode = Math.max(0, parseInt(body.minNativeCode, 10) || 0);
+  const active = body.active === false ? 0 : 1;
+  const now = Date.now();
+  try {
+    const stmts = [];
+    if (active) stmts.push(env.DB.prepare('UPDATE hot_updates SET active = 0 WHERE platform = ?').bind(platform));
+    stmts.push(env.DB.prepare(
+      'INSERT INTO hot_updates (platform, version, urls, sha256, size, notes, min_native_code, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
+      'ON CONFLICT(platform, version) DO UPDATE SET urls = excluded.urls, sha256 = excluded.sha256, size = excluded.size, notes = excluded.notes, ' +
+      'min_native_code = excluded.min_native_code, active = excluded.active, created_at = excluded.created_at'
+    ).bind(platform, version, JSON.stringify(urls), sha256, size, notes, minNativeCode, active, now));
+    await env.DB.batch(stmts);
+    return json({
+      ok: true,
+      update: { platform, version, urls, sha256, size, notes, minNativeCode, active, createdAt: now }
+    });
+  } catch (e) {
+    return json({ ok: false, error: 'db_error' }, 500);
+  }
+}
+
 async function handleAdminResetPassword(request, env, url) {
   const token = request.headers.get('X-Admin-Token') || url.searchParams.get('token') || '';
   if (!env.ADMIN_TOKEN || token !== env.ADMIN_TOKEN) return json({ ok: false, error: 'unauthorized' }, 401);
@@ -1326,6 +1405,8 @@ export default {
     if (url.pathname === '/api/auth/profile' && request.method === 'POST') return handleAuthProfile(request, env);
     if (url.pathname === '/api/auth/logout' && request.method === 'POST') return handleAuthLogout(request, env);
     if (url.pathname === '/api/admin/reset-password' && request.method === 'POST') return handleAdminResetPassword(request, env, url);
+    if (url.pathname === '/api/admin/hot-update' && (request.method === 'GET' || request.method === 'POST')) return handleAdminHotUpdate(request, env, url);
+    if (url.pathname === '/api/app-update' && request.method === 'GET') return handleAppUpdate(env, url);
     if (url.pathname === '/api/room/create' && request.method === 'POST') return handleRoomCreate(request, env);
     if (url.pathname === '/api/room/join' && request.method === 'POST') return handleRoomJoin(request, env);
     if (url.pathname === '/api/room/sync' && request.method === 'POST') return handleRoomSync(request, env);
