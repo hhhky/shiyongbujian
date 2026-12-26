@@ -1,17 +1,17 @@
 {
   "_help": "改完提交即可推送到客户端。id 变化才算一条新公告；title 为空则不显示；minVersion 表示只在低于该版本的客户端上显示；version 写新版本号、notes 写该版本更新内容（版本页展示，换行分隔）、urls 写下载地址数组（按顺序尝试，第一个最快）时，旧版本客户端会在公告里看到「发现新版本」，版本页会显示更新内容和安装按钮。usageEndpoint 是匿名使用统计的上报地址（填 Cloudflare Worker 的根地址，留空则客户端完全不上报）。",
-  "id": 32,
-  "title": "v1.4.0 已发布",
-  "body": "个人主页新增个人签名与学习目标，并展示给自习室成员；退出登录不再退出自习室，连续 30 天未上线自动退出；新增敏感词过滤。",
-  "notes": "个人主页改为只读展示；点击「编辑资料」才进入编辑页，可修改昵称、头像、个人签名与学习目标\n学习目标和个人签名会展示给自习室里的所有成员\n退出登录不再退出自习室，重新登录后自动恢复；连续 30 天未上线会自动退出房间\n昵称、个人签名与学习目标加入敏感词过滤\n个人主页按钮改为黄色，精简自习室与个人主页的提示文案",
+  "id": 33,
+  "title": "v1.4.1 已发布",
+  "body": "「关于」新增推广分享二维码海报，统一安卓下载页上线；同时加强客户端代码保护。",
+  "notes": "新增统一「下载页」：扫描二维码或在浏览器打开 jwkzdesk.dpdns.org/download，可下载安卓安装包\n「关于」新增「推广分享」：生成带二维码的推广海报，支持保存、分享给同学或复制下载链接\n新增代码保护：正式版业务脚本混淆后发布，关闭 WebView 远程调试，并拦截常见查看源码 / 调试入口",
   "button": "",
-  "url": "https://gh-proxy.org/https://github.com/hhhky/shiyongbujian/releases/download/v1.4.0/shiyongbujian-v1.4.0.apk",
+  "url": "https://gh-proxy.org/https://github.com/hhhky/shiyongbujian/releases/download/v1.4.1/shiyongbujian-v1.4.1.apk",
   "urls": [
-    "https://gh-proxy.org/https://github.com/hhhky/shiyongbujian/releases/download/v1.4.0/shiyongbujian-v1.4.0.apk",
+    "https://gh-proxy.org/https://github.com/hhhky/shiyongbujian/releases/download/v1.4.1/shiyongbujian-v1.4.1.apk",
     "https://hhhky.github.io/shiyongbujian/apk/latest.apk",
-    "https://github.com/hhhky/shiyongbujian/releases/download/v1.4.0/shiyongbujian-v1.4.0.apk"
+    "https://github.com/hhhky/shiyongbujian/releases/download/v1.4.1/shiyongbujian-v1.4.1.apk"
   ],
-  "version": "1.4.0",
+  "version": "1.4.1",
   "minVersion": "",
   "force": false,
   "usageEndpoint": "https://jwkzdesk.dpdns.org"
