@@ -32,7 +32,7 @@ const ROOM_ONLINE_TTL = 6 * 60 * 1000;
 const ROOM_SYNC_MIN_INTERVAL = 30 * 1000;
 const ROOM_MAX_MEMBERS = 30;
 const ROOM_CREATE_DAILY = 8;
-// 离线成员长期保留在房间里，仅清理 30 天以上完全无活动的数据
+// 离线成员保留在房间里，连续 30 天未上线自动退出房间；仅清理 30 天以上完全无活动的数据
 const ROOM_ABANDON_AFTER = 30 * 24 * 3600 * 1000;
 
 function corsHeaders() {
@@ -55,6 +55,12 @@ function json(data, status = 200) {
 function cstDate(offsetDays = 0) {
   const ms = Date.now() + 8 * 3600 * 1000 - offsetDays * 86400000;
   return new Date(ms).toISOString().slice(0, 10);
+}
+
+// 东八区今天 00:00 对应的毫秒时间戳
+function cstDayStart() {
+  const cst = Date.now() + 8 * 3600 * 1000;
+  return Math.floor(cst / 86400000) * 86400000 - 8 * 3600 * 1000;
 }
 
 function cleanId(v, max) {
@@ -162,6 +168,9 @@ async function handleStats(env, url) {
       '(SELECT COUNT(*) FROM dau a JOIN dau b ON a.device = b.device WHERE a.date = ?1 AND b.date = ?2) AS kept'
     ).bind(cstDate(off), today));
   }
+  // 注册人数：累计与今日新增
+  stmts.push(env.DB.prepare('SELECT COUNT(*) AS n FROM users').bind());
+  stmts.push(env.DB.prepare('SELECT COUNT(*) AS n FROM users WHERE created_at >= ?').bind(cstDayStart()));
 
   let res;
   try {
@@ -196,6 +205,8 @@ async function handleStats(env, url) {
     total: one(3).n || 0,
     newToday: one(4).n || 0,
     sessionsToday: one(11).n || 0,
+    registered: one(21).n || 0,
+    registeredToday: one(22).n || 0,
     days: pick(5),
     widgetsToday,
     widgets7d: pick(7),
@@ -245,7 +256,7 @@ function adminPage() {
   .ret .b em { position: absolute; top: -15px; left: 50%; transform: translateX(-50%); font-size: 9px; color: #5f5f6b; font-style: normal; }
   .empty { color: #a0a0a8; font-size: 13px; padding: 12px 0; text-align: center; }
   .foot { font-size: 11px; color: #a0a0a8; text-align: center; margin-top: 8px; }
-  @media (min-width: 640px) { .cards { grid-template-columns: repeat(4, 1fr); } .grid2 { grid-template-columns: 1fr 1fr; } }
+  @media (min-width: 640px) { .cards { grid-template-columns: repeat(3, 1fr); } .grid2 { grid-template-columns: 1fr 1fr; } }
 </style>
 </head>
 <body>
@@ -261,6 +272,7 @@ function adminPage() {
   </div>
 
   <div class="cards">
+    <div class="card"><div class="label">注册人数</div><div class="value" id="registered">-</div><div class="hint" id="registeredHint"></div></div>
     <div class="card"><div class="label">次日留存</div><div class="value" id="ret1">-</div></div>
     <div class="card"><div class="label">7 日留存</div><div class="value" id="ret7">-</div></div>
     <div class="card"><div class="label">今日会话</div><div class="value" id="sessions">-</div></div>
@@ -328,6 +340,8 @@ function adminPage() {
       document.getElementById('total').textContent = d.total;
       document.getElementById('newToday').textContent = d.newToday;
       document.getElementById('sessions').textContent = d.sessionsToday;
+      document.getElementById('registered').textContent = d.registered;
+      document.getElementById('registeredHint').textContent = '今日新增 ' + d.registeredToday;
       document.getElementById('newHint').textContent = '新增 ' + d.newToday;
 
       var r1 = (d.retention || [])[0], r7 = (d.retention || [])[6];
@@ -376,7 +390,57 @@ const AUTH_PASSWORD_MIN = 8;
 const AUTH_PASSWORD_MAX = 72;
 const AUTH_LOGIN_WINDOW = 15 * 60 * 1000;
 const AUTH_LOGIN_MAX_FAILS = 10;
+const PROFILE_NICKNAME_MAX = 12;
+const PROFILE_SIGNATURE_MAX = 30;
+const PROFILE_GOAL_MAX = 30;
 const AVATARS = ['🐼', '🐱', '🐶', '🦊', '🐨', '🐯', '🦁', '🐸', '🐵', '🐰', '🐻', '🐷', '🐧', '🐤', '🦉', '🐙'];
+
+// ── 敏感词过滤：昵称、个人签名、学习目标等会向他人展示的内容 ──
+const SENSITIVE_WORDS = [
+  '傻逼', '傻b', '煞笔', '沙比', '操你', '草泥马', '草你妈', '你妈死', '去死', '智障', '脑残', '贱人', '婊子', '狗东西', '畜生', '混蛋', '王八蛋', '滚蛋',
+  '约炮', '一夜情', '卖淫', '嫖娼', '色情', '黄片', '裸聊', '做爱', '性交', '性服务', '成人视频', '招嫖', '援交', '包养',
+  '赌博', '博彩', '六合彩', '赌球', '网赌', '冰毒', '海洛因', '大麻', '毒品', '摇头丸', 'k粉', '吸毒', '贩毒',
+  '刷单', '兼职日结', '日结兼职', '代写', '代考', '代课', '替考', '买答案', '卖答案', '出售答案', '办证', '裸贷', '高利贷', '套现', '洗钱',
+  '枪支', '卖枪', '买枪', '炸药', '炸弹', '迷药', '窃听器', '办假证',
+  '法轮功', '台独', '港独', '疆独', '藏独', '分裂国家', '颠覆国家'
+];
+const SENSITIVE_EN_RE = /\b(fuck\w*|shit\w*|bitch\w*|asshole|dick|cunt|porn\w*|nigger|whore|slut|sexy?)\b/i;
+const SENSITIVE_EN_COMPACT = ['fuck', 'shit', 'bitch', 'asshole', 'porn', 'nigger', 'whore'];
+const SENSITIVE_CONTACT_RES = [
+  /https?:\/\/|www\./i,
+  /(加|＋|\+)\s*(v|vx|wx|v信|微信|qq|q群)/i,
+  /(微信|vx|wx|qq|q群|群号)\s*[:：号]?\s*[a-z0-9_-]{5,}/i,
+  /1[3-9]\d{9}/,
+  /\b\d{6,}\b/
+];
+
+// 去掉空格、标点、符号与零宽字符后再匹配，防止用「傻 逼」「傻*逼」等方式绕过
+function compactForFilter(text) {
+  try {
+    return text.normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}\p{Cf}]/gu, '');
+  } catch (e) {
+    return text.toLowerCase().replace(/[\s\p{P}\p{S}\u200b-\u200f\u202a-\u202e\ufeff]/g, '');
+  }
+}
+
+function hasSensitiveWord(text) {
+  if (typeof text !== 'string' || !text) return false;
+  let t;
+  try { t = text.normalize('NFKC'); } catch (e) { t = text; }
+  t = t.toLowerCase();
+  if (SENSITIVE_EN_RE.test(t)) return true;
+  for (let i = 0; i < SENSITIVE_CONTACT_RES.length; i++) {
+    if (SENSITIVE_CONTACT_RES[i].test(t)) return true;
+  }
+  const compact = compactForFilter(t);
+  for (let j = 0; j < SENSITIVE_WORDS.length; j++) {
+    if (compact.indexOf(SENSITIVE_WORDS[j]) >= 0) return true;
+  }
+  for (let k = 0; k < SENSITIVE_EN_COMPACT.length; k++) {
+    if (compact.indexOf(SENSITIVE_EN_COMPACT[k]) >= 0) return true;
+  }
+  return false;
+}
 
 function authSecret(env) {
   return (env && env.AUTH_SECRET) ? String(env.AUTH_SECRET) : '';
@@ -418,17 +482,29 @@ function maskEmail(email) {
 }
 
 function defaultNickname(email) {
-  const local = email.split('@')[0].replace(/[^\w\u4e00-\u9fa5]/g, '').slice(0, 8);
-  return local || '同学';
+  const local = email.split('@')[0].replace(/[^\w\u4e00-\u9fa5]/g, '').slice(0, PROFILE_NICKNAME_MAX);
+  if (!local || hasSensitiveWord(local)) return '同学';
+  return local;
+}
+
+function cleanProfileText(v, max) {
+  if (typeof v !== 'string') return '';
+  return v.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
 function cleanProfileNickname(v) {
-  if (typeof v !== 'string') return '';
-  return v.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12);
+  return cleanProfileText(v, PROFILE_NICKNAME_MAX);
 }
 
 function publicUser(row) {
-  return { id: row.id, nickname: row.nickname, avatar: row.avatar || AVATARS[0], emailMask: row.email_mask || '' };
+  return {
+    id: row.id,
+    nickname: row.nickname,
+    avatar: row.avatar || AVATARS[0],
+    signature: row.signature || '',
+    goal: row.goal || '',
+    emailMask: row.email_mask || ''
+  };
 }
 
 async function sessionUser(request, env) {
@@ -439,7 +515,7 @@ async function sessionUser(request, env) {
   const now = Date.now();
   try {
     const row = await env.DB.prepare(
-      'SELECT u.id, u.nickname, u.avatar, u.email_mask FROM auth_sessions s JOIN users u ON u.id = s.user_id ' +
+      'SELECT u.id, u.nickname, u.avatar, u.signature, u.goal, u.email_mask FROM auth_sessions s JOIN users u ON u.id = s.user_id ' +
       'WHERE s.token_hash = ? AND s.expires_at > ?'
     ).bind(tokenHash, now).first();
     return row || null;
@@ -595,12 +671,28 @@ async function handleAuthProfile(request, env) {
   if (!body) return json({ ok: false, error: 'bad_json' }, 400);
   const nickname = cleanProfileNickname(body.nickname);
   if (!nickname) return json({ ok: false, error: 'bad_nickname' }, 400);
+  if (hasSensitiveWord(nickname)) return json({ ok: false, error: 'sensitive_word', field: 'nickname' }, 400);
   const avatar = typeof body.avatar === 'string' ? body.avatar : '';
   if (AVATARS.indexOf(avatar) < 0) return json({ ok: false, error: 'bad_avatar' }, 400);
+  // 旧版本客户端只提交昵称和头像，未提交的字段保持原值
+  let signature = user.signature || '';
+  if (body.signature !== undefined) {
+    signature = cleanProfileText(body.signature, PROFILE_SIGNATURE_MAX);
+    if (hasSensitiveWord(signature)) return json({ ok: false, error: 'sensitive_word', field: 'signature' }, 400);
+  }
+  let goal = user.goal || '';
+  if (body.goal !== undefined) {
+    goal = cleanProfileText(body.goal, PROFILE_GOAL_MAX);
+    if (hasSensitiveWord(goal)) return json({ ok: false, error: 'sensitive_word', field: 'goal' }, 400);
+  }
   try {
-    await env.DB.prepare('UPDATE users SET nickname = ?, avatar = ?, updated_at = ? WHERE id = ?')
-      .bind(nickname, avatar, Date.now(), user.id).run();
-    return json({ ok: true, user: { id: user.id, nickname, avatar, emailMask: user.email_mask || '' } });
+    await env.DB.prepare(
+      'UPDATE users SET nickname = ?, avatar = ?, signature = ?, goal = ?, updated_at = ? WHERE id = ?'
+    ).bind(nickname, avatar, signature, goal, Date.now(), user.id).run();
+    return json({
+      ok: true,
+      user: { id: user.id, nickname, avatar, signature, goal, emailMask: user.email_mask || '' }
+    });
   } catch (e) {
     return json({ ok: false, error: 'db_error' }, 500);
   }
@@ -630,9 +722,8 @@ async function parseBody(request) {
 }
 
 function cleanNickname(v, device) {
-  let s = typeof v === 'string' ? v : '';
-  s = s.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12);
-  if (!s) s = '同学' + device.slice(-2);
+  let s = cleanProfileNickname(v);
+  if (!s || hasSensitiveWord(s)) s = '同学' + device.slice(-2);
   return s;
 }
 
@@ -673,12 +764,14 @@ function roomMemberInput(body) {
 
 async function roomSnapshot(env, code, device, now) {
   const res = await env.DB.prepare(
-    'SELECT nickname, avatar, status, focus_sec, joined_at, last_seen, device FROM room_members ' +
+    'SELECT nickname, avatar, signature, goal, status, focus_sec, joined_at, last_seen, device FROM room_members ' +
     'WHERE room = ? ORDER BY joined_at ASC, nickname ASC'
   ).bind(code).all();
   const members = (res.results || []).map((r) => ({
     nickname: r.nickname,
     avatar: r.avatar || '',
+    signature: r.signature || '',
+    goal: r.goal || '',
     status: r.status === 'focus' ? 'focus' : 'idle',
     focusSec: r.focus_sec || 0,
     online: (now - (r.last_seen || 0)) <= ROOM_ONLINE_TTL,
@@ -692,11 +785,28 @@ async function roomIdentity(request, env, input) {
   if (auth.present && !auth.user) return { error: json({ ok: false, error: 'unauthorized' }, 401) };
   let nickname = input.nickname;
   let avatar = '';
+  let signature = '';
+  let goal = '';
   if (auth.user) {
     nickname = cleanProfileNickname(auth.user.nickname) || nickname;
+    if (hasSensitiveWord(nickname)) nickname = '同学';
     avatar = AVATARS.indexOf(auth.user.avatar) >= 0 ? auth.user.avatar : AVATARS[0];
+    signature = cleanProfileText(auth.user.signature, PROFILE_SIGNATURE_MAX);
+    if (hasSensitiveWord(signature)) signature = '';
+    goal = cleanProfileText(auth.user.goal, PROFILE_GOAL_MAX);
+    if (hasSensitiveWord(goal)) goal = '';
   }
-  return { nickname, avatar };
+  return { nickname, avatar, signature, goal };
+}
+
+// 连续 30 天未上线的成员自动退出房间；清理空房间
+async function pruneAbandonedRooms(env, now) {
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM room_members WHERE last_seen < ?').bind(now - ROOM_ABANDON_AFTER),
+    env.DB.prepare(
+      'DELETE FROM rooms WHERE last_active < ? AND NOT EXISTS (SELECT 1 FROM room_members m WHERE m.room = rooms.code)'
+    ).bind(now - ROOM_ABANDON_AFTER)
+  ]);
 }
 
 async function handleRoomCreate(request, env) {
@@ -707,18 +817,13 @@ async function handleRoomCreate(request, env) {
   const ident = await roomIdentity(request, env, input);
   if (ident.error) return ident.error;
   const { device, status, focusSec } = input;
-  const { nickname, avatar } = ident;
+  const { nickname, avatar, signature, goal } = ident;
   const now = Date.now();
 
   try {
     const today = cstDate();
-    await env.DB.batch([
-      env.DB.prepare('DELETE FROM room_members WHERE last_seen < ?').bind(now - ROOM_ABANDON_AFTER),
-      env.DB.prepare(
-        'DELETE FROM rooms WHERE last_active < ? AND NOT EXISTS (SELECT 1 FROM room_members m WHERE m.room = rooms.code)'
-      ).bind(now - ROOM_ABANDON_AFTER),
-      env.DB.prepare('DELETE FROM room_create_daily WHERE date < ?').bind(cstDate(7))
-    ]);
+    await pruneAbandonedRooms(env, now);
+    await env.DB.prepare('DELETE FROM room_create_daily WHERE date < ?').bind(cstDate(7)).run();
 
     const created = await env.DB.prepare(
       'SELECT count FROM room_create_daily WHERE device = ? AND date = ?'
@@ -751,8 +856,8 @@ async function handleRoomCreate(request, env) {
       'INSERT INTO rooms (code, owner, created_at, last_active) VALUES (?, ?, ?, ?)'
     ).bind(code, device, now, now));
     stmts.push(env.DB.prepare(
-      'INSERT INTO room_members (room, device, nickname, avatar, status, focus_sec, joined_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-    ).bind(code, device, nickname, avatar, status, focusSec, now, now));
+      'INSERT INTO room_members (room, device, nickname, avatar, signature, goal, status, focus_sec, joined_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    ).bind(code, device, nickname, avatar, signature, goal, status, focusSec, now, now));
     await env.DB.batch(stmts);
 
     const members = await roomSnapshot(env, code, device, now);
@@ -770,12 +875,13 @@ async function handleRoomJoin(request, env) {
   const ident = await roomIdentity(request, env, input);
   if (ident.error) return ident.error;
   const { device, status, focusSec } = input;
-  const { nickname, avatar } = ident;
+  const { nickname, avatar, signature, goal } = ident;
   const code = cleanRoomCode(body.room);
   if (!code) return json({ ok: false, error: 'bad_room' }, 400);
   const now = Date.now();
 
   try {
+    await pruneAbandonedRooms(env, now);
     const roomRow = await env.DB.prepare('SELECT code FROM rooms WHERE code = ?').bind(code).first();
     if (!roomRow) return json({ ok: false, error: 'room_not_found' }, 404);
 
@@ -800,10 +906,11 @@ async function handleRoomJoin(request, env) {
       ).bind(r.room));
     });
     stmts.push(env.DB.prepare(
-      'INSERT INTO room_members (room, device, nickname, avatar, status, focus_sec, joined_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ' +
-      'ON CONFLICT(room, device) DO UPDATE SET nickname = excluded.nickname, avatar = excluded.avatar, status = excluded.status, ' +
+      'INSERT INTO room_members (room, device, nickname, avatar, signature, goal, status, focus_sec, joined_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
+      'ON CONFLICT(room, device) DO UPDATE SET nickname = excluded.nickname, avatar = excluded.avatar, ' +
+      'signature = excluded.signature, goal = excluded.goal, status = excluded.status, ' +
       'focus_sec = excluded.focus_sec, last_seen = excluded.last_seen'
-    ).bind(code, device, nickname, avatar, status, focusSec, now, now));
+    ).bind(code, device, nickname, avatar, signature, goal, status, focusSec, now, now));
     stmts.push(env.DB.prepare('UPDATE rooms SET last_active = ? WHERE code = ?').bind(now, code));
     await env.DB.batch(stmts);
 
@@ -822,16 +929,17 @@ async function handleRoomSync(request, env) {
   const ident = await roomIdentity(request, env, input);
   if (ident.error) return ident.error;
   const { device, status, focusSec } = input;
-  const { nickname, avatar } = ident;
+  const { nickname, avatar, signature, goal } = ident;
   const code = cleanRoomCode(body.room);
   if (!code) return json({ ok: false, error: 'bad_room' }, 400);
   const now = Date.now();
 
   try {
+    await pruneAbandonedRooms(env, now);
     const [roomRes, memberRes] = await env.DB.batch([
       env.DB.prepare('SELECT code FROM rooms WHERE code = ?').bind(code),
       env.DB.prepare(
-        'SELECT nickname, avatar, status, focus_sec, last_seen FROM room_members WHERE room = ? AND device = ?'
+        'SELECT nickname, avatar, signature, goal, status, focus_sec, last_seen FROM room_members WHERE room = ? AND device = ?'
       ).bind(code, device)
     ]);
     const room = roomRes.results && roomRes.results[0];
@@ -839,12 +947,15 @@ async function handleRoomSync(request, env) {
     const m = memberRes.results && memberRes.results[0];
     if (!m) return json({ ok: false, error: 'not_member' }, 404);
 
-    const changed = m.nickname !== nickname || (m.avatar || '') !== avatar || m.status !== status || m.focus_sec !== focusSec;
+    const changed = m.nickname !== nickname || (m.avatar || '') !== avatar
+      || (m.signature || '') !== signature || (m.goal || '') !== goal
+      || m.status !== status || m.focus_sec !== focusSec;
     if (changed || (now - m.last_seen) >= ROOM_SYNC_MIN_INTERVAL) {
       await env.DB.batch([
         env.DB.prepare(
-          'UPDATE room_members SET nickname = ?, avatar = ?, status = ?, focus_sec = ?, last_seen = ? WHERE room = ? AND device = ?'
-        ).bind(nickname, avatar, status, focusSec, now, code, device),
+          'UPDATE room_members SET nickname = ?, avatar = ?, signature = ?, goal = ?, status = ?, focus_sec = ?, last_seen = ? ' +
+          'WHERE room = ? AND device = ?'
+        ).bind(nickname, avatar, signature, goal, status, focusSec, now, code, device),
         env.DB.prepare('UPDATE rooms SET last_active = ? WHERE code = ?').bind(now, code)
       ]);
     }
@@ -893,7 +1004,7 @@ async function handleAdminResetPassword(request, env, url) {
   const emailHash = await hmacHex(secret, 'email:' + email);
   try {
     const user = await env.DB.prepare(
-      'SELECT id, nickname, avatar, email_mask FROM users WHERE email_hash = ?'
+      'SELECT id, nickname, avatar, signature, goal, email_mask FROM users WHERE email_hash = ?'
     ).bind(emailHash).first();
     if (!user) return json({ ok: false, error: 'user_not_found' }, 404);
     const passwordHash = await hashPassword(password);

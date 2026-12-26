@@ -1,6 +1,7 @@
 // ─────────────────────────────────────────────
 // 自习室：创建 / 加入 6 位房间码，同步成员与专注状态
-//   昵称与头像来自「关于 → 个人主页」账号；
+//   昵称、头像、签名、学习目标来自登录账号；退出登录后仍保留房间身份（显示为离线），
+//   重新登录会继续同步；连续 30 天未上线自动退出房间
 //   只上传匿名设备 ID、是否在专注、今日专注秒数；
 //   每 5 分钟同步一次，房间内不提供聊天，离线成员保留在列表里
 // ─────────────────────────────────────────────
@@ -196,7 +197,6 @@
         + '<div class="sr-avatar" style="background:' + avatarColor(name) + ';">' + ((typeof esc === 'function') ? esc(user.avatar || '🐼') : (user.avatar || '🐼')) + '</div>'
         + '<div class="flex-1 min-w-0">'
         + '<div class="font-bold text-[14px]" style="color: var(--card-text);">' + escName + '</div>'
-        + '<div class="text-[11px] mt-0.5" style="color: var(--card-subtext);">昵称和头像来自「关于 → 个人主页」</div>'
         + '</div></div>';
       if (actions) actions.classList.remove('hidden');
     } else {
@@ -212,7 +212,9 @@
     var room = el('sr-room');
     if (!entry || !room) return;
     renderAccountCard();
-    if (S.joined) {
+    // 退出登录后保留房间身份，但不显示房间内容；重新登录后自动恢复
+    var showRoom = S.joined && !!currentAccount();
+    if (showRoom) {
       entry.classList.add('hidden');
       room.classList.remove('hidden');
       var code = el('sr-room-code'); if (code) code.textContent = S.room;
@@ -228,6 +230,11 @@
     var sum = 0;
     for (var i = 0; i < name.length; i++) sum += name.charCodeAt(i);
     return AVATAR_COLORS[sum % AVATAR_COLORS.length];
+  }
+
+  function escText(v) {
+    var s = String(v == null ? '' : v);
+    return (typeof esc === 'function') ? esc(s) : s.replace(/[<>&"]/g, '');
   }
 
   function renderMembers() {
@@ -257,10 +264,14 @@
       var avatarText = m.avatar ? ((typeof esc === 'function') ? esc(m.avatar) : m.avatar) : escName.slice(0, 1);
       var avatarClass = 'sr-avatar' + (m.avatar ? ' has-emoji' : '');
       var avatarStyle = m.avatar ? '' : ' style="background:' + avatarColor(name) + ';"';
+      var goal = m.goal || '';
+      var sign = m.signature || '';
       return '<div class="sr-member' + (m.self ? ' is-self' : '') + (online ? '' : ' is-offline') + '">'
         + '<div class="' + avatarClass + '"' + avatarStyle + '>' + avatarText + '</div>'
         + '<div class="sr-member-main">'
         + '<div class="sr-member-name">' + escName + (m.self ? '<span class="sr-me-tag">我</span>' : '') + '</div>'
+        + (goal ? '<div class="sr-member-goal">🎯 ' + escText(goal) + '</div>' : '')
+        + (sign ? '<div class="sr-member-sign">“' + escText(sign) + '”</div>' : '')
         + '<div class="sr-member-sub">今日专注 ' + formatFocusDuration(m.focusSec || 0) + '</div>'
         + '</div>'
         + '<span class="sr-status' + badgeCls + '">' + badgeText + '</span>'
@@ -277,7 +288,7 @@
 
   // ── 每 5 分钟同步一次 ────────────────────
   function maybeSync() {
-    if (!S.joined || !S.room) return;
+    if (!S.joined || !S.room || !currentAccount()) return;
     if (Date.now() - S.lastSyncAt < SYNC_MS) return;
     syncNow();
   }
@@ -296,7 +307,7 @@
   }
 
   async function syncNow() {
-    if (!S.joined || !S.room || S.syncing) return;
+    if (!S.joined || !S.room || S.syncing || !currentAccount()) return;
     S.syncing = true;
     S.needSync = false;
     try {
@@ -487,28 +498,12 @@
     var page = el('page-studyroom');
     if (!page || !page.classList.contains('active')) return;
     var badge = el('header-badge');
-    if (badge) badge.textContent = S.joined ? '房间 ' + S.room : '一起专注';
+    if (badge) badge.textContent = (S.joined && currentAccount()) ? '房间 ' + S.room : '一起专注';
   }
 
   function srOnEnter() {
     render();
     maybeSync();
-  }
-
-  function dropRoomLocally() {
-    var room = S.room;
-    var device = S.device;
-    S.joined = false;
-    S.room = '';
-    S.members = [];
-    S.lastSyncAt = 0;
-    stopHeartbeat();
-    clearSession();
-    if (room) {
-      try {
-        postJson('/api/room/leave', { room: room, device: device }).catch(function () { /* ignore */ });
-      } catch (e) { /* ignore */ }
-    }
   }
 
   function srOnProfileChanged(user) {
@@ -518,12 +513,20 @@
       if (S.joined) {
         S.lastSyncAt = 0;
         S.needSync = true;
+        startHeartbeat();
         syncNow();
       }
       renderIfActive();
       return;
     }
-    if (S.joined) dropRoomLocally();
+    // 退出登录不等于离开自习室：保留房间身份并停止同步（显示为离线），
+    // 重新登录后自动恢复；连续 30 天未上线由服务端自动退出房间
+    if (S.joined) {
+      stopHeartbeat();
+      S.lastSyncAt = 0;
+      S.needSync = false;
+      S.members = [];
+    }
     S.nickname = '';
     S.avatar = '';
     renderIfActive();
@@ -535,13 +538,13 @@
     S.device = loadDeviceId();
     syncAccountFromProfile();
     var saved = loadSession();
-    if (saved && currentAccount()) {
+    if (saved) {
       S.room = saved.room;
       S.joined = true;
-      startHeartbeat();
-      syncNow();
-    } else if (saved) {
-      clearSession();
+      if (currentAccount()) {
+        startHeartbeat();
+        syncNow();
+      }
     }
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible' && S.joined) maybeSync();

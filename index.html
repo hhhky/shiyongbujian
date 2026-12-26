@@ -1703,7 +1703,9 @@
     .sr-member.is-self { border-color: var(--focus-accent-line); }
     .sr-member.is-offline .sr-avatar { opacity: 0.5; }
     .sr-member.is-offline .sr-member-name,
-    .sr-member.is-offline .sr-member-sub { opacity: 0.65; }
+    .sr-member.is-offline .sr-member-sub,
+    .sr-member.is-offline .sr-member-goal,
+    .sr-member.is-offline .sr-member-sign { opacity: 0.65; }
     .sr-avatar {
       width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0; color: #fff;
       font-size: 17px; font-weight: 700; display: flex; align-items: center; justify-content: center;
@@ -1718,6 +1720,14 @@
       background: var(--focus-accent-soft); color: var(--focus-accent-solid);
     }
     .sr-member-sub { font-size: 11px; color: var(--card-subtext); margin-top: 2px; }
+    .sr-member-goal {
+      font-size: 12px; font-weight: 600; color: var(--card-text); opacity: 0.88;
+      margin-top: 3px; line-height: 1.45; word-break: break-word;
+    }
+    .sr-member-sign {
+      font-size: 11px; color: var(--card-subtext); opacity: 0.85;
+      margin-top: 2px; line-height: 1.45; word-break: break-word;
+    }
     .sr-status {
       font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px; flex-shrink: 0;
       background: rgba(128, 128, 128, 0.12); color: var(--text-secondary);
@@ -1744,6 +1754,31 @@
       display: flex; align-items: center; justify-content: center; cursor: pointer;
     }
     .pf-avatar-opt.on { border-color: var(--focus-accent-solid); background: var(--focus-accent-soft); }
+
+    /* 个人主页：按钮改为黄色 */
+    #page-about-profile .rp-btn-primary {
+      background: linear-gradient(135deg, #fde047 0%, #facc15 45%, #f59e0b 100%);
+      color: #422006;
+      box-shadow: 0 12px 26px -12px rgba(245, 158, 11, 0.55);
+    }
+    #page-about-profile .rp-seg-item.on {
+      background: linear-gradient(135deg, #fde047 0%, #f59e0b 100%);
+      color: #422006;
+      box-shadow: 0 8px 18px -10px rgba(245, 158, 11, 0.55);
+    }
+    #page-about-profile .pf-avatar-opt.on {
+      border-color: #f59e0b;
+      background: rgba(250, 204, 21, 0.24);
+    }
+    .pf-view-block {
+      margin-top: 12px; padding-top: 12px; text-align: left;
+      border-top: 1px solid rgba(128, 128, 128, 0.14);
+    }
+    .pf-view-label { font-size: 11px; font-weight: 600; color: var(--text-tertiary); margin-bottom: 4px; }
+    .pf-view-text { font-size: 13px; line-height: 1.6; color: var(--card-text); word-break: break-word; white-space: pre-wrap; }
+    .pf-view-text.is-empty { color: var(--text-tertiary); }
+    .pf-view-hint { font-size: 11px; color: var(--text-tertiary); margin-top: 12px; }
+    .pf-field-tip { font-size: 11px; color: var(--text-tertiary); margin-top: 8px; line-height: 1.6; }
   </style>
   <link rel="manifest" href="manifest.json">
 </head>
@@ -1869,7 +1904,6 @@
                   <button id="sr-join-btn" class="rp-btn rp-btn-ghost w-full" onclick="srJoinRoom()">加入房间</button>
                 </div>
               </div>
-              <p class="sr-tip">自习室只显示昵称、头像、今日专注时长和是否在专注，不提供聊天；保持 App 打开并开启专注计时，同学就能看到你正在学习。关闭 App 后会显示为离线。</p>
             </div>
             <div id="sr-room" class="hidden">
               <div class="sr-code-card widget-card-outer">
@@ -1885,7 +1919,7 @@
               </div>
               <div id="sr-members"></div>
               <button class="sr-leave" onclick="srLeaveRoom()">离开房间</button>
-              <p class="sr-tip">去「专注」里开启计时后，房间成员会看到你处于「专注中」；离线成员会保留在列表里，只有自己离开房间时才会移除。</p>
+              <p class="sr-tip">去「专注」里开启计时后，房间成员会看到你处于「专注中」；离线成员会保留在列表里，连续 30 天未上线会自动退出房间，也可以自己点击离开房间。</p>
             </div>
           </div>
         </div>
@@ -2026,7 +2060,7 @@
               <li><strong style="color: var(--card-text);">AI 小助手</strong>：正在测试中，敬请期待。</li>
             </ul>
             <p class="text-sm leading-relaxed mt-4" style="color: var(--card-subtext);">提供玻璃、白色、暖色调、天空蓝、青草绿、樱花粉与曜石黑多套主题，支持安装为 PWA，也可以直接使用 Android 安装包；版本更新可在 App 内后台下载并跳转安装。</p>
-            <p class="text-sm leading-relaxed mt-3" style="color: var(--card-subtext);">App 会以匿名方式统计每日使用人数与各部件的使用次数，只包含随机生成的设备标识、版本号和点击计数，不涉及任何个人内容，仅用于了解功能受欢迎程度。使用自习室时，昵称、头像、今日专注时长与是否在专注会发送到服务器并仅在当前房间内展示，离开房间后即删除；注册账号时服务端只保存邮箱的加盐哈希与密码的加盐哈希，不保存明文邮箱和密码。</p>
+            <p class="text-sm leading-relaxed mt-3" style="color: var(--card-subtext);">App 会以匿名方式统计每日使用人数与各部件的使用次数，只包含随机生成的设备标识、版本号和点击计数，不涉及任何个人内容，仅用于了解功能受欢迎程度。使用自习室时，昵称、头像、个人签名、学习目标、今日专注时长与是否在专注会发送到服务器并仅在当前房间内展示；注册账号时服务端只保存邮箱的加盐哈希与密码的加盐哈希，不保存明文邮箱和密码。</p>
           </div>
         </div>
 
@@ -2034,7 +2068,7 @@
         <div id="page-about-profile" class="page p-4 md:p-6 lg:p-8">
           <div class="mb-5 md:mb-7">
             <h2 style="color: var(--text-primary);" class="title-gradient text-lg md:text-xl font-bold">个人主页</h2>
-            <p class="text-xs text-gray-400 mt-0.5">登录后昵称和头像会显示在自习室中</p>
+            <p class="text-xs text-gray-400 mt-0.5">登录后昵称、头像、签名与学习目标会显示在自习室中</p>
           </div>
           <div class="max-w-md">
             <div id="pf-login">
@@ -2076,7 +2110,20 @@
                 <div class="pf-avatar" id="pf-avatar-view">🐼</div>
                 <div class="font-bold text-[16px]" id="pf-nick-view" style="color: var(--card-text);"></div>
                 <div class="text-[11px] mt-1" id="pf-email-view" style="color: var(--text-tertiary);"></div>
+                <div class="pf-view-block">
+                  <div class="pf-view-label">个人签名</div>
+                  <div class="pf-view-text" id="pf-sign-view"></div>
+                </div>
+                <div class="pf-view-block">
+                  <div class="pf-view-label">学习目标</div>
+                  <div class="pf-view-text" id="pf-goal-view"></div>
+                </div>
+                <div class="pf-view-hint">学习目标会展示给自习室里的所有成员</div>
               </div>
+              <button id="pf-edit-btn" class="rp-btn rp-btn-primary w-full" onclick="pfStartEdit()">编辑资料</button>
+              <button class="sr-leave" onclick="pfLogout()">退出登录</button>
+            </div>
+            <div id="pf-edit" class="hidden">
               <div class="sr-card widget-card-outer mb-3">
                 <label class="sr-label" for="pf-nickname">昵称</label>
                 <input id="pf-nickname" class="sr-input" maxlength="12" placeholder="最多 12 个字" autocomplete="off">
@@ -2085,9 +2132,17 @@
                 <div class="sr-label">头像</div>
                 <div id="pf-avatar-grid" class="grid grid-cols-8 gap-2"></div>
               </div>
+              <div class="sr-card widget-card-outer mb-3">
+                <label class="sr-label" for="pf-signature">个人签名</label>
+                <input id="pf-signature" class="sr-input" maxlength="30" placeholder="一句话介绍自己，最多 30 字" autocomplete="off">
+              </div>
+              <div class="sr-card widget-card-outer mb-3">
+                <label class="sr-label" for="pf-goal">学习目标</label>
+                <input id="pf-goal" class="sr-input" maxlength="30" placeholder="如：班级前 5 名、英语六级、数学 130 分" autocomplete="off">
+                <p class="pf-field-tip">学习目标会在自习室里向所有成员展示</p>
+              </div>
               <button id="pf-save-btn" class="rp-btn rp-btn-primary w-full" onclick="pfSaveProfile()">保存修改</button>
-              <button class="sr-leave" onclick="pfLogout()">退出登录</button>
-              <p class="sr-tip">修改后自习室会在下一次同步时更新显示；退出登录会自动离开当前自习室房间。</p>
+              <button id="pf-cancel-btn" class="rp-btn rp-btn-ghost w-full mt-2" onclick="pfCancelEdit()">取消</button>
             </div>
           </div>
         </div>

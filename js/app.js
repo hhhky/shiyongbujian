@@ -14,7 +14,7 @@ const COLORS = [
   '#3b82f6','#60a5fa','#6366f1','#8b5cf6','#7c3aed','#6d28d9'
 ];
 
-const APP_VERSION = '1.3.8';
+const APP_VERSION = '1.3.4';
 let selectedColor = COLORS[0];
 let selectedFile = null;
 let selectedUploadCat = null;
@@ -283,8 +283,11 @@ function handleAndroidBack() {
   }
   // 4. 部件内页退回首页
   if (currentWidget) { goHome(); return true; }
-  // 5. 关于二级页退回关于首页
-  if (currentAboutItem) { backToAbout(); return true; }
+  // 5. 关于二级页退回关于首页（个人主页编辑中先退回个人主页）
+  if (currentAboutItem) {
+    if (currentAboutItem === 'profile' && typeof pfIsEditing === 'function' && pfIsEditing()) { pfCancelEdit(); return true; }
+    backToAbout(); return true;
+  }
   // 6. 首页的「关于」/「自习室」页退回「部件」页
   var aboutPage = document.getElementById('page-about');
   if (aboutPage && aboutPage.classList.contains('active')) { switchHomeTab('widgets'); return true; }
@@ -305,6 +308,7 @@ var ABOUT_ITEMS = [
 // 顶部 / 侧边栏返回按钮：关于二级页回关于首页，学习报告回首页，其余回首页
 function goBack() {
   if (typeof isReportOpen === 'function' && isReportOpen()) { closeReport(); return; }
+  if (currentAboutItem === 'profile' && typeof pfIsEditing === 'function' && pfIsEditing()) { pfCancelEdit(); return; }
   if (currentAboutItem) { backToAbout(); return; }
   goHome();
 }
@@ -501,6 +505,13 @@ function updateThemeSelection() {
 
 // 各版本的更新内容：版本页展示当前安装版本对应的条目
 var APP_CHANGELOG = {
+  '1.4.0': [
+    '个人主页改为只读展示；点击「编辑资料」才进入编辑页，可修改昵称、头像、个人签名与学习目标',
+    '学习目标和个人签名会展示给自习室里的所有成员',
+    '退出登录不再退出自习室，重新登录后自动恢复；连续 30 天未上线会自动退出房间',
+    '昵称、个人签名与学习目标加入敏感词过滤',
+    '个人主页按钮改为黄色，精简自习室与个人主页的提示文案'
+  ],
   '1.3.8': [
     '「关于」新增个人主页：支持邮箱 + 密码注册登录，一个邮箱一个账号，可修改昵称与表情头像',
     '自习室改为使用账号的昵称和头像作为显示身份，未登录时引导先注册登录',

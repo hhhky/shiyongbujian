@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS room_members (
   device TEXT NOT NULL,
   nickname TEXT NOT NULL,
   avatar TEXT NOT NULL DEFAULT '',
+  signature TEXT NOT NULL DEFAULT '',
+  goal TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'idle',
   focus_sec INTEGER NOT NULL DEFAULT 0,
   joined_at INTEGER NOT NULL,
@@ -88,6 +90,8 @@ CREATE TABLE IF NOT EXISTS users (
   email_mask TEXT NOT NULL DEFAULT '',
   nickname TEXT NOT NULL,
   avatar TEXT NOT NULL DEFAULT '🐼',
+  signature TEXT NOT NULL DEFAULT '',
+  goal TEXT NOT NULL DEFAULT '',
   password_hash TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
