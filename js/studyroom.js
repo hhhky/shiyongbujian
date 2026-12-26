@@ -1,6 +1,7 @@
 // ─────────────────────────────────────────────
 // 自习室：创建 / 加入 6 位房间码，同步成员与专注状态
-//   只上传匿名设备 ID、昵称、是否在专注、今日专注秒数；
+//   昵称与头像来自「关于 → 个人主页」账号；
+//   只上传匿名设备 ID、是否在专注、今日专注秒数；
 //   每 5 分钟同步一次，房间内不提供聊天，离线成员保留在列表里
 // ─────────────────────────────────────────────
 (function () {
@@ -9,7 +10,6 @@
   var SYNC_MS = 5 * 60 * 1000;
   var TICK_MS = 30 * 1000;
   var SESSION_KEY = 'jwkz-sr-session';
-  var NICK_KEY = 'jwkz-sr-nickname';
   var DEVICE_KEY = 'jwkz-usage-device';
   var ENDPOINT_KEY = 'jwkz-usage-endpoint';
   var ROOM_CODE_RE = /^[A-HJ-NP-Z2-9]{6}$/;
@@ -18,11 +18,13 @@
   var S = {
     room: '',
     nickname: '',
+    avatar: '',
     device: '',
     endpoint: '',
     joined: false,
     members: [],
     lastSyncAt: 0,
+    needSync: false,
     timer: null,
     syncing: false,
     started: false
@@ -51,14 +53,6 @@
     var id = randomHex(24) + Date.now().toString(36).slice(-8);
     try { localStorage.setItem(DEVICE_KEY, id); } catch (e) { /* ignore */ }
     return id;
-  }
-
-  function saveNickname(nick) {
-    try { localStorage.setItem(NICK_KEY, nick); } catch (e) { /* ignore */ }
-  }
-
-  function loadNickname() {
-    try { return localStorage.getItem(NICK_KEY) || ''; } catch (e) { return ''; }
   }
 
   function saveSession() {
@@ -113,9 +107,13 @@
   function postJson(path, payload) {
     return resolveEndpoint().then(function (ep) {
       if (!ep) throw { code: 'no_endpoint' };
+      var headers = { 'Content-Type': 'application/json' };
+      var token = '';
+      try { token = localStorage.getItem('jwkz-auth-token') || ''; } catch (e) { /* ignore */ }
+      if (token) headers['Authorization'] = 'Bearer ' + token;
       return fetch(ep + path, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: headers,
         body: JSON.stringify(payload)
       }).catch(function () { throw { code: 'network' }; });
     }).then(function (res) {
@@ -159,8 +157,21 @@
     if (code === 'room_full') return '房间人数已满（最多 30 人）';
     if (code === 'too_many_rooms') return '今天创建的房间有点多，明天再来吧';
     if (code === 'bad_room') return '请输入正确的 6 位房间码';
+    if (code === 'unauthorized') return '登录已失效，请先在个人主页重新登录';
     if (code === 'no_endpoint' || code === 'network') return '自习室暂不可用，请检查网络后重试';
     return '操作失败，请稍后重试';
+  }
+
+  function currentAccount() {
+    return (typeof pfGetUser === 'function') ? pfGetUser() : null;
+  }
+
+  function syncAccountFromProfile() {
+    var u = currentAccount();
+    if (u) {
+      S.nickname = u.nickname || S.nickname;
+      S.avatar = u.avatar || S.avatar;
+    }
   }
 
   // ── 界面渲染 ──────────────────────────────
@@ -173,10 +184,34 @@
     if (isPageActive()) render();
   }
 
+  function renderAccountCard() {
+    var box = el('sr-account');
+    var actions = el('sr-entry-actions');
+    if (!box) return;
+    var user = currentAccount();
+    if (user) {
+      var name = user.nickname || '同学';
+      var escName = (typeof esc === 'function') ? esc(name) : name;
+      box.innerHTML = '<div class="flex items-center gap-3">'
+        + '<div class="sr-avatar" style="background:' + avatarColor(name) + ';">' + ((typeof esc === 'function') ? esc(user.avatar || '🐼') : (user.avatar || '🐼')) + '</div>'
+        + '<div class="flex-1 min-w-0">'
+        + '<div class="font-bold text-[14px]" style="color: var(--card-text);">' + escName + '</div>'
+        + '<div class="text-[11px] mt-0.5" style="color: var(--card-subtext);">昵称和头像来自「关于 → 个人主页」</div>'
+        + '</div></div>';
+      if (actions) actions.classList.remove('hidden');
+    } else {
+      box.innerHTML = '<div class="text-[13px] font-semibold mb-1" style="color: var(--card-text);">先登录账号再使用自习室</div>'
+        + '<div class="text-[11px] mb-3" style="color: var(--card-subtext);">登录后昵称和头像会作为自习室里的显示身份</div>'
+        + '<button class="rp-btn rp-btn-primary w-full" onclick="gotoAboutItem(\'profile\')">去登录 / 注册</button>';
+      if (actions) actions.classList.add('hidden');
+    }
+  }
+
   function render() {
     var entry = el('sr-entry');
     var room = el('sr-room');
     if (!entry || !room) return;
+    renderAccountCard();
     if (S.joined) {
       entry.classList.add('hidden');
       room.classList.remove('hidden');
@@ -185,8 +220,6 @@
     } else {
       room.classList.add('hidden');
       entry.classList.remove('hidden');
-      var nick = el('sr-nickname');
-      if (nick && !nick.value) nick.value = S.nickname || loadNickname();
     }
     srRefreshBadge();
   }
@@ -221,8 +254,11 @@
       var escName = (typeof esc === 'function') ? esc(name) : name.replace(/[<>&]/g, '');
       var badgeCls = !online ? ' is-offline' : (focusing ? ' is-focus' : '');
       var badgeText = !online ? '离线' : (focusing ? '专注中' : '在线');
+      var avatarText = m.avatar ? ((typeof esc === 'function') ? esc(m.avatar) : m.avatar) : escName.slice(0, 1);
+      var avatarClass = 'sr-avatar' + (m.avatar ? ' has-emoji' : '');
+      var avatarStyle = m.avatar ? '' : ' style="background:' + avatarColor(name) + ';"';
       return '<div class="sr-member' + (m.self ? ' is-self' : '') + (online ? '' : ' is-offline') + '">'
-        + '<div class="sr-avatar" style="background:' + avatarColor(name) + ';">' + escName.slice(0, 1) + '</div>'
+        + '<div class="' + avatarClass + '"' + avatarStyle + '>' + avatarText + '</div>'
         + '<div class="sr-member-main">'
         + '<div class="sr-member-name">' + escName + (m.self ? '<span class="sr-me-tag">我</span>' : '') + '</div>'
         + '<div class="sr-member-sub">今日专注 ' + formatFocusDuration(m.focusSec || 0) + '</div>'
@@ -262,12 +298,14 @@
   async function syncNow() {
     if (!S.joined || !S.room || S.syncing) return;
     S.syncing = true;
+    S.needSync = false;
     try {
       var info = await buildSelfPayload();
       var data = await postJson('/api/room/sync', {
         room: S.room,
         device: S.device,
         nickname: S.nickname,
+        avatar: S.avatar || '',
         status: info.status,
         focusSec: info.focusSec
       });
@@ -283,6 +321,11 @@
       }
     } finally {
       S.syncing = false;
+      if (S.needSync && S.joined) {
+        S.needSync = false;
+        S.lastSyncAt = 0;
+        syncNow();
+      }
     }
   }
 
@@ -309,17 +352,14 @@
 
   // ── 用户操作 ──────────────────────────────
   function readNickname() {
-    var inp = el('sr-nickname');
-    var nick = inp ? String(inp.value || '') : '';
-    nick = nick.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12);
-    if (!nick) {
-      toast('请先填写昵称');
-      if (inp) inp.focus();
+    var user = currentAccount();
+    if (!user) {
+      toast('请先在「关于 → 个人主页」登录');
       return '';
     }
-    S.nickname = nick;
-    saveNickname(nick);
-    return nick;
+    S.nickname = user.nickname || '同学';
+    S.avatar = user.avatar || '';
+    return S.nickname;
   }
 
   function srOnCodeInput() {
@@ -338,6 +378,7 @@
       var data = await postJson('/api/room/create', {
         device: S.device,
         nickname: S.nickname,
+        avatar: S.avatar || '',
         status: info.status,
         focusSec: info.focusSec
       });
@@ -368,6 +409,7 @@
         room: code,
         device: S.device,
         nickname: S.nickname,
+        avatar: S.avatar || '',
         status: info.status,
         focusSec: info.focusSec
       });
@@ -453,18 +495,53 @@
     maybeSync();
   }
 
+  function dropRoomLocally() {
+    var room = S.room;
+    var device = S.device;
+    S.joined = false;
+    S.room = '';
+    S.members = [];
+    S.lastSyncAt = 0;
+    stopHeartbeat();
+    clearSession();
+    if (room) {
+      try {
+        postJson('/api/room/leave', { room: room, device: device }).catch(function () { /* ignore */ });
+      } catch (e) { /* ignore */ }
+    }
+  }
+
+  function srOnProfileChanged(user) {
+    if (user) {
+      S.nickname = user.nickname || S.nickname;
+      S.avatar = user.avatar || S.avatar;
+      if (S.joined) {
+        S.lastSyncAt = 0;
+        S.needSync = true;
+        syncNow();
+      }
+      renderIfActive();
+      return;
+    }
+    if (S.joined) dropRoomLocally();
+    S.nickname = '';
+    S.avatar = '';
+    renderIfActive();
+  }
+
   function srInit() {
     if (S.started) return;
     S.started = true;
     S.device = loadDeviceId();
-    S.nickname = loadNickname();
+    syncAccountFromProfile();
     var saved = loadSession();
-    if (saved) {
+    if (saved && currentAccount()) {
       S.room = saved.room;
-      S.nickname = saved.nickname || S.nickname;
       S.joined = true;
       startHeartbeat();
       syncNow();
+    } else if (saved) {
+      clearSession();
     }
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible' && S.joined) maybeSync();
@@ -473,6 +550,7 @@
 
   window.srInit = srInit;
   window.srOnEnter = srOnEnter;
+  window.srOnProfileChanged = srOnProfileChanged;
   window.srRefreshBadge = srRefreshBadge;
   window.srCreateRoom = srCreateRoom;
   window.srJoinRoom = srJoinRoom;

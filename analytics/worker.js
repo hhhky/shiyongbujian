@@ -39,7 +39,7 @@ function corsHeaders() {
   return {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Max-Age': '86400'
   };
 }
@@ -368,6 +368,256 @@ function adminPage() {
 </html>`;
 }
 
+// ── 账号（邮箱 + 密码）────────────────────────
+
+const AUTH_SESSION_TTL = 90 * 24 * 3600 * 1000;
+const AUTH_PBKDF2_ITER = 100000;
+const AUTH_PASSWORD_MIN = 8;
+const AUTH_PASSWORD_MAX = 72;
+const AUTH_LOGIN_WINDOW = 15 * 60 * 1000;
+const AUTH_LOGIN_MAX_FAILS = 10;
+const AVATARS = ['🐼', '🐱', '🐶', '🦊', '🐨', '🐯', '🦁', '🐸', '🐵', '🐰', '🐻', '🐷', '🐧', '🐤', '🦉', '🐙'];
+
+function authSecret(env) {
+  return (env && env.AUTH_SECRET) ? String(env.AUTH_SECRET) : '';
+}
+
+function toHex(bytes) {
+  return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function fromHex(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+  return out;
+}
+
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return toHex(new Uint8Array(buf));
+}
+
+async function hmacHex(secret, text) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(text));
+  return toHex(new Uint8Array(sig));
+}
+
+function normalizeEmail(v) {
+  const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  if (!s || s.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s)) return '';
+  return s;
+}
+
+function maskEmail(email) {
+  const i = email.indexOf('@');
+  const local = email.slice(0, i);
+  const domain = email.slice(i + 1);
+  return local.slice(0, Math.min(2, local.length)) + '***@' + domain;
+}
+
+function defaultNickname(email) {
+  const local = email.split('@')[0].replace(/[^\w\u4e00-\u9fa5]/g, '').slice(0, 8);
+  return local || '同学';
+}
+
+function cleanProfileNickname(v) {
+  if (typeof v !== 'string') return '';
+  return v.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 12);
+}
+
+function publicUser(row) {
+  return { id: row.id, nickname: row.nickname, avatar: row.avatar || AVATARS[0], emailMask: row.email_mask || '' };
+}
+
+async function sessionUser(request, env) {
+  const h = request.headers.get('Authorization') || '';
+  const m = /^Bearer\s+([A-Za-z0-9_-]{20,128})$/.exec(h);
+  if (!m) return null;
+  const tokenHash = await sha256Hex(m[1]);
+  const now = Date.now();
+  try {
+    const row = await env.DB.prepare(
+      'SELECT u.id, u.nickname, u.avatar, u.email_mask FROM auth_sessions s JOIN users u ON u.id = s.user_id ' +
+      'WHERE s.token_hash = ? AND s.expires_at > ?'
+    ).bind(tokenHash, now).first();
+    return row || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// 带 Authorization 就校验；不带则按旧版匿名流程处理（自习室兼容）
+async function readAuth(request, env) {
+  const h = request.headers.get('Authorization') || '';
+  if (!h) return { present: false, user: null };
+  return { present: true, user: await sessionUser(request, env) };
+}
+
+async function issueSession(env, userId, now) {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  const token = toHex(bytes);
+  const tokenHash = await sha256Hex(token);
+  await env.DB.batch([
+    env.DB.prepare(
+      'INSERT INTO auth_sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)'
+    ).bind(tokenHash, userId, now, now + AUTH_SESSION_TTL),
+    env.DB.prepare('DELETE FROM auth_sessions WHERE user_id = ? AND expires_at <= ?').bind(userId, now)
+  ]);
+  return token;
+}
+
+async function hashPassword(password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: salt, iterations: AUTH_PBKDF2_ITER, hash: 'SHA-256' }, key, 256
+  );
+  return 'pbkdf2_sha256$' + AUTH_PBKDF2_ITER + '$' + toHex(salt) + '$' + toHex(new Uint8Array(bits));
+}
+
+async function verifyPassword(password, stored) {
+  const parts = String(stored || '').split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2_sha256') return false;
+  const iterations = parseInt(parts[1], 10) || 0;
+  if (iterations < 1000 || iterations > 1000000) return false;
+  if (!/^[0-9a-f]+$/i.test(parts[2]) || !/^[0-9a-f]+$/i.test(parts[3])) return false;
+  let derived;
+  try {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt: fromHex(parts[2]), iterations: iterations, hash: 'SHA-256' }, key, 256
+    );
+    derived = toHex(new Uint8Array(bits));
+  } catch (e) {
+    return false;
+  }
+  const expect = parts[3].toLowerCase();
+  if (derived.length !== expect.length) return false;
+  let diff = 0;
+  for (let i = 0; i < derived.length; i++) diff |= derived.charCodeAt(i) ^ expect.charCodeAt(i);
+  return diff === 0;
+}
+
+async function handleAuthRegister(request, env) {
+  const body = await parseBody(request);
+  if (!body) return json({ ok: false, error: 'bad_json' }, 400);
+  const secret = authSecret(env);
+  if (!secret) return json({ ok: false, error: 'auth_not_configured' }, 503);
+  const email = normalizeEmail(body.email);
+  if (!email) return json({ ok: false, error: 'bad_email' }, 400);
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (password.length < AUTH_PASSWORD_MIN) return json({ ok: false, error: 'weak_password' }, 400);
+  if (password.length > AUTH_PASSWORD_MAX) return json({ ok: false, error: 'password_too_long' }, 400);
+  const now = Date.now();
+  const emailHash = await hmacHex(secret, 'email:' + email);
+
+  try {
+    const existing = await env.DB.prepare('SELECT id FROM users WHERE email_hash = ?').bind(emailHash).first();
+    if (existing) return json({ ok: false, error: 'email_taken' }, 409);
+    const passwordHash = await hashPassword(password);
+    try {
+      await env.DB.prepare(
+        'INSERT INTO users (email_hash, email_mask, nickname, avatar, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).bind(emailHash, maskEmail(email), defaultNickname(email), AVATARS[0], passwordHash, now, now).run();
+    } catch (e) {
+      return json({ ok: false, error: 'email_taken' }, 409);
+    }
+    const user = await env.DB.prepare(
+      'SELECT id, nickname, avatar, email_mask FROM users WHERE email_hash = ?'
+    ).bind(emailHash).first();
+    if (!user) return json({ ok: false, error: 'db_error' }, 500);
+    const token = await issueSession(env, user.id, now);
+    return json({ ok: true, token: token, user: publicUser(user) });
+  } catch (e) {
+    return json({ ok: false, error: 'db_error' }, 500);
+  }
+}
+
+async function handleAuthLogin(request, env) {
+  const body = await parseBody(request);
+  if (!body) return json({ ok: false, error: 'bad_json' }, 400);
+  const secret = authSecret(env);
+  if (!secret) return json({ ok: false, error: 'auth_not_configured' }, 503);
+  const email = normalizeEmail(body.email);
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (!email) return json({ ok: false, error: 'bad_email' }, 400);
+  if (!password) return json({ ok: false, error: 'bad_credentials' }, 400);
+  const now = Date.now();
+  const emailHash = await hmacHex(secret, 'email:' + email);
+
+  try {
+    const fail = await env.DB.prepare(
+      'SELECT window_start, count FROM auth_login_fail WHERE email_hash = ?'
+    ).bind(emailHash).first();
+    if (fail && now - fail.window_start < AUTH_LOGIN_WINDOW && fail.count >= AUTH_LOGIN_MAX_FAILS) {
+      return json({
+        ok: false,
+        error: 'too_many_attempts',
+        retryAfter: Math.ceil((AUTH_LOGIN_WINDOW - (now - fail.window_start)) / 1000)
+      }, 429);
+    }
+    const user = await env.DB.prepare(
+      'SELECT id, nickname, avatar, email_mask, password_hash FROM users WHERE email_hash = ?'
+    ).bind(emailHash).first();
+    const ok = user ? await verifyPassword(password, user.password_hash) : false;
+    if (!ok) {
+      if (fail && now - fail.window_start < AUTH_LOGIN_WINDOW) {
+        await env.DB.prepare('UPDATE auth_login_fail SET count = count + 1 WHERE email_hash = ?').bind(emailHash).run();
+      } else {
+        await env.DB.prepare(
+          'INSERT INTO auth_login_fail (email_hash, window_start, count) VALUES (?, ?, 1) ' +
+          'ON CONFLICT(email_hash) DO UPDATE SET window_start = excluded.window_start, count = 1'
+        ).bind(emailHash, now).run();
+      }
+      return json({ ok: false, error: 'bad_credentials' }, 400);
+    }
+    await env.DB.prepare('DELETE FROM auth_login_fail WHERE email_hash = ?').bind(emailHash).run();
+    const token = await issueSession(env, user.id, now);
+    return json({ ok: true, token: token, user: publicUser(user) });
+  } catch (e) {
+    return json({ ok: false, error: 'db_error' }, 500);
+  }
+}
+
+async function handleAuthMe(request, env) {
+  const user = await sessionUser(request, env);
+  if (!user) return json({ ok: false, error: 'unauthorized' }, 401);
+  return json({ ok: true, user: publicUser(user) });
+}
+
+async function handleAuthProfile(request, env) {
+  const user = await sessionUser(request, env);
+  if (!user) return json({ ok: false, error: 'unauthorized' }, 401);
+  const body = await parseBody(request);
+  if (!body) return json({ ok: false, error: 'bad_json' }, 400);
+  const nickname = cleanProfileNickname(body.nickname);
+  if (!nickname) return json({ ok: false, error: 'bad_nickname' }, 400);
+  const avatar = typeof body.avatar === 'string' ? body.avatar : '';
+  if (AVATARS.indexOf(avatar) < 0) return json({ ok: false, error: 'bad_avatar' }, 400);
+  try {
+    await env.DB.prepare('UPDATE users SET nickname = ?, avatar = ?, updated_at = ? WHERE id = ?')
+      .bind(nickname, avatar, Date.now(), user.id).run();
+    return json({ ok: true, user: { id: user.id, nickname, avatar, emailMask: user.email_mask || '' } });
+  } catch (e) {
+    return json({ ok: false, error: 'db_error' }, 500);
+  }
+}
+
+async function handleAuthLogout(request, env) {
+  const h = request.headers.get('Authorization') || '';
+  const m = /^Bearer\s+([A-Za-z0-9_-]{20,128})$/.exec(h);
+  if (m) {
+    const tokenHash = await sha256Hex(m[1]);
+    try {
+      await env.DB.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').bind(tokenHash).run();
+    } catch (e) { /* ignore */ }
+  }
+  return json({ ok: true });
+}
+
 // ── 自习室 ────────────────────────────────────
 
 async function parseBody(request) {
@@ -423,11 +673,12 @@ function roomMemberInput(body) {
 
 async function roomSnapshot(env, code, device, now) {
   const res = await env.DB.prepare(
-    'SELECT nickname, status, focus_sec, joined_at, last_seen, device FROM room_members ' +
+    'SELECT nickname, avatar, status, focus_sec, joined_at, last_seen, device FROM room_members ' +
     'WHERE room = ? ORDER BY joined_at ASC, nickname ASC'
   ).bind(code).all();
   const members = (res.results || []).map((r) => ({
     nickname: r.nickname,
+    avatar: r.avatar || '',
     status: r.status === 'focus' ? 'focus' : 'idle',
     focusSec: r.focus_sec || 0,
     online: (now - (r.last_seen || 0)) <= ROOM_ONLINE_TTL,
@@ -436,12 +687,27 @@ async function roomSnapshot(env, code, device, now) {
   return members;
 }
 
+async function roomIdentity(request, env, input) {
+  const auth = await readAuth(request, env);
+  if (auth.present && !auth.user) return { error: json({ ok: false, error: 'unauthorized' }, 401) };
+  let nickname = input.nickname;
+  let avatar = '';
+  if (auth.user) {
+    nickname = cleanProfileNickname(auth.user.nickname) || nickname;
+    avatar = AVATARS.indexOf(auth.user.avatar) >= 0 ? auth.user.avatar : AVATARS[0];
+  }
+  return { nickname, avatar };
+}
+
 async function handleRoomCreate(request, env) {
   const body = await parseBody(request);
   if (!body) return json({ ok: false, error: 'bad_json' }, 400);
   const input = roomMemberInput(body);
   if (input.error) return input.error;
-  const { device, nickname, status, focusSec } = input;
+  const ident = await roomIdentity(request, env, input);
+  if (ident.error) return ident.error;
+  const { device, status, focusSec } = input;
+  const { nickname, avatar } = ident;
   const now = Date.now();
 
   try {
@@ -485,8 +751,8 @@ async function handleRoomCreate(request, env) {
       'INSERT INTO rooms (code, owner, created_at, last_active) VALUES (?, ?, ?, ?)'
     ).bind(code, device, now, now));
     stmts.push(env.DB.prepare(
-      'INSERT INTO room_members (room, device, nickname, status, focus_sec, joined_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).bind(code, device, nickname, status, focusSec, now, now));
+      'INSERT INTO room_members (room, device, nickname, avatar, status, focus_sec, joined_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    ).bind(code, device, nickname, avatar, status, focusSec, now, now));
     await env.DB.batch(stmts);
 
     const members = await roomSnapshot(env, code, device, now);
@@ -501,7 +767,10 @@ async function handleRoomJoin(request, env) {
   if (!body) return json({ ok: false, error: 'bad_json' }, 400);
   const input = roomMemberInput(body);
   if (input.error) return input.error;
-  const { device, nickname, status, focusSec } = input;
+  const ident = await roomIdentity(request, env, input);
+  if (ident.error) return ident.error;
+  const { device, status, focusSec } = input;
+  const { nickname, avatar } = ident;
   const code = cleanRoomCode(body.room);
   if (!code) return json({ ok: false, error: 'bad_room' }, 400);
   const now = Date.now();
@@ -531,10 +800,10 @@ async function handleRoomJoin(request, env) {
       ).bind(r.room));
     });
     stmts.push(env.DB.prepare(
-      'INSERT INTO room_members (room, device, nickname, status, focus_sec, joined_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?) ' +
-      'ON CONFLICT(room, device) DO UPDATE SET nickname = excluded.nickname, status = excluded.status, ' +
+      'INSERT INTO room_members (room, device, nickname, avatar, status, focus_sec, joined_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ' +
+      'ON CONFLICT(room, device) DO UPDATE SET nickname = excluded.nickname, avatar = excluded.avatar, status = excluded.status, ' +
       'focus_sec = excluded.focus_sec, last_seen = excluded.last_seen'
-    ).bind(code, device, nickname, status, focusSec, now, now));
+    ).bind(code, device, nickname, avatar, status, focusSec, now, now));
     stmts.push(env.DB.prepare('UPDATE rooms SET last_active = ? WHERE code = ?').bind(now, code));
     await env.DB.batch(stmts);
 
@@ -550,7 +819,10 @@ async function handleRoomSync(request, env) {
   if (!body) return json({ ok: false, error: 'bad_json' }, 400);
   const input = roomMemberInput(body);
   if (input.error) return input.error;
-  const { device, nickname, status, focusSec } = input;
+  const ident = await roomIdentity(request, env, input);
+  if (ident.error) return ident.error;
+  const { device, status, focusSec } = input;
+  const { nickname, avatar } = ident;
   const code = cleanRoomCode(body.room);
   if (!code) return json({ ok: false, error: 'bad_room' }, 400);
   const now = Date.now();
@@ -559,7 +831,7 @@ async function handleRoomSync(request, env) {
     const [roomRes, memberRes] = await env.DB.batch([
       env.DB.prepare('SELECT code FROM rooms WHERE code = ?').bind(code),
       env.DB.prepare(
-        'SELECT nickname, status, focus_sec, last_seen FROM room_members WHERE room = ? AND device = ?'
+        'SELECT nickname, avatar, status, focus_sec, last_seen FROM room_members WHERE room = ? AND device = ?'
       ).bind(code, device)
     ]);
     const room = roomRes.results && roomRes.results[0];
@@ -567,12 +839,12 @@ async function handleRoomSync(request, env) {
     const m = memberRes.results && memberRes.results[0];
     if (!m) return json({ ok: false, error: 'not_member' }, 404);
 
-    const changed = m.nickname !== nickname || m.status !== status || m.focus_sec !== focusSec;
+    const changed = m.nickname !== nickname || (m.avatar || '') !== avatar || m.status !== status || m.focus_sec !== focusSec;
     if (changed || (now - m.last_seen) >= ROOM_SYNC_MIN_INTERVAL) {
       await env.DB.batch([
         env.DB.prepare(
-          'UPDATE room_members SET nickname = ?, status = ?, focus_sec = ?, last_seen = ? WHERE room = ? AND device = ?'
-        ).bind(nickname, status, focusSec, now, code, device),
+          'UPDATE room_members SET nickname = ?, avatar = ?, status = ?, focus_sec = ?, last_seen = ? WHERE room = ? AND device = ?'
+        ).bind(nickname, avatar, status, focusSec, now, code, device),
         env.DB.prepare('UPDATE rooms SET last_active = ? WHERE code = ?').bind(now, code)
       ]);
     }
@@ -606,6 +878,36 @@ async function handleRoomLeave(request, env) {
   }
 }
 
+async function handleAdminResetPassword(request, env, url) {
+  const token = request.headers.get('X-Admin-Token') || url.searchParams.get('token') || '';
+  if (!env.ADMIN_TOKEN || token !== env.ADMIN_TOKEN) return json({ ok: false, error: 'unauthorized' }, 401);
+  const body = await parseBody(request);
+  if (!body) return json({ ok: false, error: 'bad_json' }, 400);
+  const secret = authSecret(env);
+  if (!secret) return json({ ok: false, error: 'auth_not_configured' }, 503);
+  const email = normalizeEmail(body.email);
+  if (!email) return json({ ok: false, error: 'bad_email' }, 400);
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (password.length < AUTH_PASSWORD_MIN) return json({ ok: false, error: 'weak_password' }, 400);
+  if (password.length > AUTH_PASSWORD_MAX) return json({ ok: false, error: 'password_too_long' }, 400);
+  const emailHash = await hmacHex(secret, 'email:' + email);
+  try {
+    const user = await env.DB.prepare(
+      'SELECT id, nickname, avatar, email_mask FROM users WHERE email_hash = ?'
+    ).bind(emailHash).first();
+    if (!user) return json({ ok: false, error: 'user_not_found' }, 404);
+    const passwordHash = await hashPassword(password);
+    await env.DB.batch([
+      env.DB.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').bind(passwordHash, Date.now(), user.id),
+      env.DB.prepare('DELETE FROM auth_login_fail WHERE email_hash = ?').bind(emailHash),
+      env.DB.prepare('DELETE FROM auth_sessions WHERE user_id = ?').bind(user.id)
+    ]);
+    return json({ ok: true, user: publicUser(user) });
+  } catch (e) {
+    return json({ ok: false, error: 'db_error' }, 500);
+  }
+}
+
 async function handleAdmin(env, url) {
   const token = url.searchParams.get('token') || '';
   if (!env.ADMIN_TOKEN || token !== env.ADMIN_TOKEN) {
@@ -623,6 +925,12 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders() });
     }
     if (url.pathname === '/api/usage' && request.method === 'POST') return handleUsage(request, env);
+    if (url.pathname === '/api/auth/register' && request.method === 'POST') return handleAuthRegister(request, env);
+    if (url.pathname === '/api/auth/login' && request.method === 'POST') return handleAuthLogin(request, env);
+    if (url.pathname === '/api/auth/me' && request.method === 'GET') return handleAuthMe(request, env);
+    if (url.pathname === '/api/auth/profile' && request.method === 'POST') return handleAuthProfile(request, env);
+    if (url.pathname === '/api/auth/logout' && request.method === 'POST') return handleAuthLogout(request, env);
+    if (url.pathname === '/api/admin/reset-password' && request.method === 'POST') return handleAdminResetPassword(request, env, url);
     if (url.pathname === '/api/room/create' && request.method === 'POST') return handleRoomCreate(request, env);
     if (url.pathname === '/api/room/join' && request.method === 'POST') return handleRoomJoin(request, env);
     if (url.pathname === '/api/room/sync' && request.method === 'POST') return handleRoomSync(request, env);

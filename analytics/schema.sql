@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS room_members (
   room TEXT NOT NULL,
   device TEXT NOT NULL,
   nickname TEXT NOT NULL,
+  avatar TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'idle',
   focus_sec INTEGER NOT NULL DEFAULT 0,
   joined_at INTEGER NOT NULL,
@@ -79,3 +80,33 @@ CREATE TABLE IF NOT EXISTS room_create_daily (
   count INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (device, date)
 );
+
+-- 账号：邮箱只存加盐哈希与脱敏展示串，不存明文；密码为 PBKDF2-SHA256 加盐哈希
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email_hash TEXT NOT NULL UNIQUE,
+  email_mask TEXT NOT NULL DEFAULT '',
+  nickname TEXT NOT NULL,
+  avatar TEXT NOT NULL DEFAULT '🐼',
+  password_hash TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+-- 登录失败计数：同一邮箱 15 分钟内最多失败 10 次
+CREATE TABLE IF NOT EXISTS auth_login_fail (
+  email_hash TEXT PRIMARY KEY,
+  window_start INTEGER NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0
+);
+
+-- 登录会话：只存 token 的哈希
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions (user_id);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions (expires_at);

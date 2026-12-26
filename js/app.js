@@ -14,7 +14,7 @@ const COLORS = [
   '#3b82f6','#60a5fa','#6366f1','#8b5cf6','#7c3aed','#6d28d9'
 ];
 
-const APP_VERSION = '1.3.7';
+const APP_VERSION = '1.3.4';
 let selectedColor = COLORS[0];
 let selectedFile = null;
 let selectedUploadCat = null;
@@ -296,6 +296,7 @@ function handleAndroidBack() {
 
 // ── 关于页：条目入口与二级页 ──────────────────
 var ABOUT_ITEMS = [
+  { id: 'profile', name: '个人主页', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/>' },
   { id: 'theme', name: '主题样式', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"/>' },
   { id: 'version', name: '版本更新', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>' },
   { id: 'intro', name: '介绍', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>' }
@@ -336,6 +337,7 @@ function gotoAboutItem(item) {
 
   updateAboutVersion();
   updateThemeSelection();
+  if (item === 'profile' && typeof profileOnEnter === 'function') profileOnEnter();
   // 打开版本页时自动检查一次，有新版本直接展示更新内容
   if (item === 'version' && typeof checkVersionPage === 'function') setTimeout(checkVersionPage, 120);
 }
@@ -499,6 +501,12 @@ function updateThemeSelection() {
 
 // 各版本的更新内容：版本页展示当前安装版本对应的条目
 var APP_CHANGELOG = {
+  '1.3.8': [
+    '「关于」新增个人主页：支持邮箱 + 密码注册登录，一个邮箱一个账号，可修改昵称与表情头像',
+    '自习室改为使用账号的昵称和头像作为显示身份，未登录时引导先注册登录',
+    '密码仅保存加盐哈希；忘记密码可联系开发者重置（重置后旧登录会全部失效）',
+    '介绍页补充账号与自习室相关数据说明'
+  ],
   '1.3.7': [
     '自习室改为每 5 分钟自动同步一次，页面不再显示同步间隔与连接状态',
     '房间成员改为显示「在线 / 专注中 / 离线」，离线成员会保留在房间里，只有主动离开才会移除'
@@ -702,6 +710,8 @@ async function init() {
   if (typeof refreshHomeBoard === 'function') refreshHomeBoard();
   // 匿名使用统计：地址来自远程公告，未配置时不发任何请求
   if (typeof usageInit === 'function') usageInit();
+  // 账号：恢复本地登录状态并校验 token
+  if (typeof profileInit === 'function') profileInit();
   // 自习室：恢复上次加入的房间，保持在线心跳
   if (typeof srInit === 'function') srInit();
 }
