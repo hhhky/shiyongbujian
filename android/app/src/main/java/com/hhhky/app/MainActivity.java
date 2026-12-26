@@ -62,6 +62,10 @@ public class MainActivity extends BridgeActivity {
         // 本地通知插件直接注册：CI 构建会用空数组覆盖 capacitor.plugins.json，不依赖那个清单
         registerPlugin(LocalNotificationsPlugin.class);
         super.onCreate(savedInstanceState);
+        // 正式包关闭 WebView 远程调试，防止通过 adb / Chrome DevTools 附加查看页面代码与接口
+        if (!BuildConfig.DEBUG) {
+            WebView.setWebContentsDebuggingEnabled(false);
+        }
         saveDocLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
                 result -> {

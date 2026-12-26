@@ -18,20 +18,20 @@ CREATE TABLE IF NOT EXISTS devices (
   last_date TEXT NOT NULL
 );
 
--- 每天每个部件的使用次数
-CREATE TABLE IF NOT EXISTS widget_daily (
-  date TEXT NOT NULL,
-  widget TEXT NOT NULL,
-  count INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (date, widget)
-);
-
--- 每天「哪些设备用过哪个部件」：算部件渗透率
+-- 每天「哪些设备用过哪个部件」及点击次数：算部件渗透率与使用次数
 CREATE TABLE IF NOT EXISTS widget_devices (
   date TEXT NOT NULL,
   widget TEXT NOT NULL,
   device TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (date, widget, device)
+);
+
+-- 测试设备：本地预览、截图等自测设备，不计入任何统计
+CREATE TABLE IF NOT EXISTS test_devices (
+  device TEXT PRIMARY KEY,
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
 );
 
 -- 每天出现过的会话：同一设备多次上报只算一次打开
@@ -42,9 +42,18 @@ CREATE TABLE IF NOT EXISTS session_seen (
   PRIMARY KEY (date, session)
 );
 
+-- 每次打开软件（会话）的第一条上报：进入时间、设备、版本
+CREATE TABLE IF NOT EXISTS app_opens (
+  session TEXT PRIMARY KEY,
+  date TEXT NOT NULL,
+  device TEXT NOT NULL,
+  version TEXT NOT NULL DEFAULT '',
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_app_opens_at ON app_opens (at);
+
 CREATE INDEX IF NOT EXISTS idx_dau_date ON dau (date);
 CREATE INDEX IF NOT EXISTS idx_dau_device ON dau (device);
-CREATE INDEX IF NOT EXISTS idx_widget_daily_date ON widget_daily (date);
 CREATE INDEX IF NOT EXISTS idx_widget_devices_date ON widget_devices (date);
 CREATE INDEX IF NOT EXISTS idx_session_seen_date ON session_seen (date);
 CREATE INDEX IF NOT EXISTS idx_devices_first_date ON devices (first_date);

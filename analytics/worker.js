@@ -12,8 +12,11 @@
  * 不记录任何内容、账号、位置信息。
  */
 
+import { APP_ICON_PNG, APP_SHOTS } from './download-assets.js';
+
 const WIDGET_ALLOW = ['focus', 'schedule', 'shua', 'review', 'memo', 'mindmap', 'studyroom'];
 const MAX_WIDGET_COUNT = 500;
+const APP_OPEN_KEEP = 90 * 24 * 3600 * 1000;
 
 const WIDGET_NAMES = {
   focus: '专注',
@@ -84,6 +87,12 @@ async function handleUsage(request, env) {
   const device = cleanId(body.device, 64);
   if (!device) return json({ ok: false, error: 'bad_device' }, 400);
 
+  // 测试设备（本地预览、截图等）完全不写入统计
+  try {
+    const testRow = await env.DB.prepare('SELECT 1 AS x FROM test_devices WHERE device = ?').bind(device).first();
+    if (testRow) return json({ ok: true, ignored: true });
+  } catch (e) { /* 表未建时按正常设备处理 */ }
+
   const version = typeof body.version === 'string' ? body.version.slice(0, 16) : '';
   const session = cleanId(body.session, 64) || device;
   const date = cstDate();
@@ -115,14 +124,17 @@ async function handleUsage(request, env) {
     'INSERT OR IGNORE INTO session_seen (date, session, device) VALUES (?, ?, ?)'
   ).bind(date, session, device));
 
+  // 进入记录：每个会话只记第一次上报的时间，即打开软件的时间
+  stmts.push(env.DB.prepare(
+    'INSERT OR IGNORE INTO app_opens (session, date, device, version, at) VALUES (?, ?, ?, ?, ?)'
+  ).bind(session, date, device, version, now));
+  stmts.push(env.DB.prepare('DELETE FROM app_opens WHERE at < ?').bind(now - APP_OPEN_KEEP));
+
   Object.keys(widgets).forEach((key) => {
     stmts.push(env.DB.prepare(
-      'INSERT INTO widget_daily (date, widget, count) VALUES (?, ?, ?) ' +
-      'ON CONFLICT(date, widget) DO UPDATE SET count = count + excluded.count'
-    ).bind(date, key, widgets[key]));
-    stmts.push(env.DB.prepare(
-      'INSERT OR IGNORE INTO widget_devices (date, widget, device) VALUES (?, ?, ?)'
-    ).bind(date, key, device));
+      'INSERT INTO widget_devices (date, widget, device, count) VALUES (?, ?, ?, ?) ' +
+      'ON CONFLICT(date, widget, device) DO UPDATE SET count = count + excluded.count'
+    ).bind(date, key, device, widgets[key]));
   });
 
   try {
@@ -144,33 +156,41 @@ async function handleStats(env, url) {
   const start7 = cstDate(6);
   const start30 = cstDate(29);
 
+  const NOT_TEST = 'device NOT IN (SELECT device FROM test_devices)';
   const stmts = [
-    env.DB.prepare('SELECT COUNT(*) AS n FROM dau WHERE date = ?').bind(today),
-    env.DB.prepare('SELECT COUNT(*) AS n FROM dau WHERE date = ?').bind(yesterday),
-    env.DB.prepare('SELECT date, COUNT(*) AS n FROM dau WHERE date >= ? GROUP BY date ORDER BY date').bind(start7),
-    env.DB.prepare('SELECT COUNT(*) AS n FROM devices').bind(),
-    env.DB.prepare('SELECT COUNT(*) AS n FROM devices WHERE first_date = ?').bind(today),
-    env.DB.prepare('SELECT date, COUNT(*) AS n FROM dau WHERE date >= ? GROUP BY date ORDER BY date').bind(start30),
-    env.DB.prepare('SELECT widget, SUM(count) AS n FROM widget_daily WHERE date = ? GROUP BY widget ORDER BY n DESC').bind(today),
-    env.DB.prepare('SELECT widget, SUM(count) AS n FROM widget_daily WHERE date >= ? GROUP BY widget ORDER BY n DESC').bind(start7),
-    env.DB.prepare('SELECT widget, SUM(count) AS n FROM widget_daily GROUP BY widget ORDER BY n DESC').bind(),
-    env.DB.prepare('SELECT widget, COUNT(*) AS n FROM widget_devices WHERE date = ? GROUP BY widget ORDER BY n DESC').bind(today),
-    env.DB.prepare('SELECT widget, COUNT(DISTINCT device) AS n FROM widget_devices WHERE date >= ? GROUP BY widget ORDER BY n DESC').bind(start7),
-    env.DB.prepare('SELECT COUNT(*) AS n FROM session_seen WHERE date = ?').bind(today),
-    env.DB.prepare('SELECT version, COUNT(*) AS n FROM dau WHERE date = ? GROUP BY version ORDER BY n DESC').bind(today),
-    env.DB.prepare('SELECT version, COUNT(DISTINCT device) AS n FROM dau WHERE date >= ? GROUP BY version ORDER BY n DESC').bind(start30)
+    env.DB.prepare('SELECT COUNT(*) AS n FROM dau WHERE date = ? AND ' + NOT_TEST).bind(today),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM dau WHERE date = ? AND ' + NOT_TEST).bind(yesterday),
+    env.DB.prepare('SELECT date, COUNT(*) AS n FROM dau WHERE date >= ? AND ' + NOT_TEST + ' GROUP BY date ORDER BY date').bind(start7),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM devices WHERE ' + NOT_TEST).bind(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM devices WHERE first_date = ? AND ' + NOT_TEST).bind(today),
+    env.DB.prepare('SELECT date, COUNT(*) AS n FROM dau WHERE date >= ? AND ' + NOT_TEST + ' GROUP BY date ORDER BY date').bind(start30),
+    env.DB.prepare('SELECT widget, SUM(count) AS n FROM widget_devices WHERE date = ? AND ' + NOT_TEST + ' GROUP BY widget ORDER BY n DESC').bind(today),
+    env.DB.prepare('SELECT widget, SUM(count) AS n FROM widget_devices WHERE date >= ? AND ' + NOT_TEST + ' GROUP BY widget ORDER BY n DESC').bind(start7),
+    env.DB.prepare('SELECT widget, SUM(count) AS n FROM widget_devices WHERE ' + NOT_TEST + ' GROUP BY widget ORDER BY n DESC').bind(),
+    env.DB.prepare('SELECT widget, COUNT(*) AS n FROM widget_devices WHERE date = ? AND ' + NOT_TEST + ' GROUP BY widget ORDER BY n DESC').bind(today),
+    env.DB.prepare('SELECT widget, COUNT(DISTINCT device) AS n FROM widget_devices WHERE date >= ? AND ' + NOT_TEST + ' GROUP BY widget ORDER BY n DESC').bind(start7),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM session_seen WHERE date = ? AND ' + NOT_TEST).bind(today),
+    env.DB.prepare('SELECT version, COUNT(*) AS n FROM dau WHERE date = ? AND ' + NOT_TEST + ' GROUP BY version ORDER BY n DESC').bind(today),
+    env.DB.prepare('SELECT version, COUNT(DISTINCT device) AS n FROM dau WHERE date >= ? AND ' + NOT_TEST + ' GROUP BY version ORDER BY n DESC').bind(start30)
   ];
 
   // 留存：N 天前的活跃设备里，今天还在用的比例（N=1..7）
   for (let off = 1; off <= 7; off++) {
     stmts.push(env.DB.prepare(
-      'SELECT (SELECT COUNT(*) FROM dau WHERE date = ?1) AS base, ' +
-      '(SELECT COUNT(*) FROM dau a JOIN dau b ON a.device = b.device WHERE a.date = ?1 AND b.date = ?2) AS kept'
+      'SELECT (SELECT COUNT(*) FROM dau WHERE date = ?1 AND device NOT IN (SELECT device FROM test_devices)) AS base, ' +
+      '(SELECT COUNT(*) FROM dau a JOIN dau b ON a.device = b.device WHERE a.date = ?1 AND b.date = ?2 AND a.device NOT IN (SELECT device FROM test_devices)) AS kept'
     ).bind(cstDate(off), today));
   }
   // 注册人数：累计与今日新增
   stmts.push(env.DB.prepare('SELECT COUNT(*) AS n FROM users').bind());
   stmts.push(env.DB.prepare('SELECT COUNT(*) AS n FROM users WHERE created_at >= ?').bind(cstDayStart()));
+  // 测试设备：今日活跃数与累计数（已从以上统计中排除）
+  stmts.push(env.DB.prepare('SELECT COUNT(*) AS n FROM dau WHERE date = ? AND device IN (SELECT device FROM test_devices)').bind(today));
+  stmts.push(env.DB.prepare('SELECT COUNT(*) AS n FROM test_devices').bind());
+  // 最近进入记录（排除测试设备）
+  stmts.push(env.DB.prepare(
+    'SELECT session, date, device, version, at FROM app_opens WHERE device NOT IN (SELECT device FROM test_devices) ORDER BY at DESC LIMIT 60'
+  ).bind());
 
   let res;
   try {
@@ -207,6 +227,9 @@ async function handleStats(env, url) {
     sessionsToday: one(11).n || 0,
     registered: one(21).n || 0,
     registeredToday: one(22).n || 0,
+    testToday: one(23).n || 0,
+    testTotal: one(24).n || 0,
+    opens: pick(25),
     days: pick(5),
     widgetsToday,
     widgets7d: pick(7),
@@ -255,6 +278,11 @@ function adminPage() {
   .ret .b span { position: absolute; bottom: -16px; left: 50%; transform: translateX(-50%); font-size: 9px; color: #a0a0a8; }
   .ret .b em { position: absolute; top: -15px; left: 50%; transform: translateX(-50%); font-size: 9px; color: #5f5f6b; font-style: normal; }
   .empty { color: #a0a0a8; font-size: 13px; padding: 12px 0; text-align: center; }
+  .open-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #eef1f6; font-size: 12px; }
+  .open-row:last-child { border-bottom: none; }
+  .open-time { width: 108px; flex-shrink: 0; color: #5f5f6b; font-variant-numeric: tabular-nums; }
+  .open-device { flex: 1; min-width: 0; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; color: #1d1d1f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .open-ver { flex-shrink: 0; color: #8a8a95; font-size: 11px; }
   .foot { font-size: 11px; color: #a0a0a8; text-align: center; margin-top: 8px; }
   @media (min-width: 640px) { .cards { grid-template-columns: repeat(3, 1fr); } .grid2 { grid-template-columns: 1fr 1fr; } }
 </style>
@@ -277,6 +305,7 @@ function adminPage() {
     <div class="card"><div class="label">7 日留存</div><div class="value" id="ret7">-</div></div>
     <div class="card"><div class="label">今日会话</div><div class="value" id="sessions">-</div></div>
     <div class="card"><div class="label">新增设备</div><div class="value" id="newToday">-</div></div>
+    <div class="card"><div class="label">测试设备</div><div class="value" id="testDevices">-</div><div class="hint" id="testHint"></div></div>
   </div>
 
   <div class="panel">
@@ -288,6 +317,11 @@ function adminPage() {
   <div class="panel">
     <h2>留存曲线 · 近 7 天前用户今天还在用的比例</h2>
     <div class="ret" id="retChart"></div>
+  </div>
+
+  <div class="panel">
+    <h2>最近进入记录 · 最新在前（东八区时间）</h2>
+    <div id="opens"><div class="empty">暂无记录</div></div>
   </div>
 
   <div class="grid2">
@@ -309,13 +343,20 @@ function adminPage() {
     </div>
   </div>
 
-  <p class="foot">仅统计匿名设备数与部件点击次数，不收集内容与账号</p>
+  <p class="foot">仅统计匿名设备数与部件点击次数，不收集内容与账号；测试设备不计入以上所有统计</p>
 </div>
 <script>
   var TOKEN = new URLSearchParams(location.search).get('token') || '';
   var NAMES = ${JSON.stringify(WIDGET_NAMES)};
 
   function name(k) { return NAMES[k] || k; }
+
+  function fmtTime(ms) {
+    if (!ms) return '-';
+    try {
+      return new Date(ms + 8 * 3600 * 1000).toISOString().slice(5, 19).replace('T', ' ');
+    } catch (e) { return String(ms); }
+  }
 
   function renderRank(box, rows, extra) {
     if (!rows || !rows.length) { box.innerHTML = '<div class="empty">暂无数据</div>'; return; }
@@ -339,6 +380,9 @@ function adminPage() {
       document.getElementById('avg7').textContent = d.avg7;
       document.getElementById('total').textContent = d.total;
       document.getElementById('newToday').textContent = d.newToday;
+      document.getElementById('newHint').textContent = '新增 ' + d.newToday + ' · 已排除测试设备';
+      document.getElementById('testDevices').textContent = d.testTotal;
+      document.getElementById('testHint').textContent = '今日活跃 ' + d.testToday + ' 台 · 不计入统计';
       document.getElementById('sessions').textContent = d.sessionsToday;
       document.getElementById('registered').textContent = d.registered;
       document.getElementById('registeredHint').textContent = '今日新增 ' + d.registeredToday;
@@ -366,6 +410,14 @@ function adminPage() {
         return '<div class="b" style="height:' + h + '%" title="' + x.offset + ' 天前设备 ' + x.base + ' 台，今天回来 ' + x.kept + ' 台">'
           + '<em>' + x.rate + '%</em><span>' + x.offset + 'd</span></div>';
       }).join('') : '<div class="empty">暂无数据</div>';
+
+      var opens = d.opens || [];
+      document.getElementById('opens').innerHTML = opens.length ? opens.map(function (o) {
+        var dev = String(o.device || '-');
+        return '<div class="open-row"><span class="open-time">' + fmtTime(o.at) + '</span>'
+          + '<span class="open-device" title="' + dev.replace(/"/g, '') + '">' + dev.replace(/</g, '&lt;') + '</span>'
+          + '<span class="open-ver">v' + String(o.version || '-').replace(/</g, '&lt;') + '</span></div>';
+      }).join('') : '<div class="empty">暂无记录</div>';
 
       renderRank(document.getElementById('wToday'), d.widgetsToday);
       renderRank(document.getElementById('w7d'), d.widgets7d);
@@ -1019,6 +1071,238 @@ async function handleAdminResetPassword(request, env, url) {
   }
 }
 
+// ── 下载页：jwkzdesk.dpdns.org/download ──────────
+const APP_APK_FALLBACK = 'https://hhhky.github.io/shiyongbujian/apk/latest.apk';
+// 下载页二维码：https://jwkzdesk.dpdns.org/download（29×29，纠错等级 M，边框 0）
+const DOWNLOAD_QR_ROWS = '11111110101010011111001111111/10000010110000110010001000001/10111010011001110000001011101/10111010101110000100101011101/10111010001111000001001011101/10000010000100101111001000001/11111110101010101010101111111/00000000110011101111000000000/10110111001111101110001001011/10111001111010001001111110001/10111011011100101000110110110/01101100010101101001101010001/00101011100000010100000101100/10011101001001011101001000111/11100011011110100111011110111/01000101010111001000000000010/00111010011010010000010111010/01110101010011010100110101110/10010111010110010100010100100/00111101111000001110011000100/01010111001101011111111111100/00000000111101101010100011111/11111110100111000111101011010/10000010110000010000100011010/10111010010110100100111110110/10111010110110111000010011001/10111010111111100110100100101/10000010010101101000111001010/11111110100000001010111110010';
+
+function qrSvg() {
+  const rows = DOWNLOAD_QR_ROWS.split('/');
+  const n = rows.length;
+  let d = '';
+  for (let y = 0; y < n; y++) {
+    const row = rows[y];
+    let x = 0;
+    while (x < n) {
+      if (row[x] === '1') {
+        const s = x;
+        while (x < n && row[x] === '1') x++;
+        d += 'M' + s + ' ' + y + 'h' + (x - s) + 'v1h-' + (x - s) + 'z';
+      } else {
+        x++;
+      }
+    }
+  }
+  return '<svg class="qr" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + n + ' ' + n + '" role="img" aria-label="下载页二维码">'
+    + '<rect width="' + n + '" height="' + n + '" fill="#ffffff"/>'
+    + '<path d="' + d + '" fill="#1f2937"/></svg>';
+}
+
+function htmlAttr(v) {
+  return String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+const DOWNLOAD_FEATURES = [
+  { key: 'home', name: '首页 · 今日战况', color: '#f97316', desc: '打开就能看到今天专注了多久、刷了多少题、完成了几条待办、还有多少错题待复习；六大部件一眼直达。' },
+  { key: 'focus', name: '专注', color: '#f97316', desc: '正计时与番茄钟自由切换，按任务累计学习时长，自动生成数据统计、日历打卡与学习记录。' },
+  { key: 'schedule', name: '课表', color: '#0ea5e9', desc: '手动排课或导入 Excel / CSV 课表，按周次查看课程；点击课程还能查看关联的备忘录。' },
+  { key: 'shua', name: '刷题', color: '#8b5cf6', desc: '导入题库，支持练习、考试、速刷等模式；答错自动进入间隔复习队列，错题与统计一目了然。' },
+  { key: 'review', name: '资料阅读器', color: '#8b5cf6', desc: '把 PDF、Word、PPT、Excel 和图片资料分类收好，支持阅读、手写批注与笔记本，可导出合并笔迹的 PDF。' },
+  { key: 'memo', name: '备忘录', color: '#10b981', desc: '记录待办、作业和截止时间，可关联课程；支持日历视图与到期通知提醒。' },
+  { key: 'mindmap', name: '思维导图', color: '#f43f5e', desc: '工作流与知识导图双模式，梳理学习计划与知识框架，支持导出图片分享。' },
+  { key: 'studyroom', name: '自习室', color: '#f59e0b', desc: '用 6 位房间码和同学一起自习，展示在线 / 专注状态、今日专注时长，以及各自的学习目标与签名。' },
+  { key: 'report', name: '学习报告', color: '#ea580c', desc: '一键汇总本日、本周、本月或自定义日期的学习成果，生成海报保存或分享给同学。' }
+];
+
+function base64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function handleDownloadIcon() {
+  return new Response(base64ToBytes(APP_ICON_PNG), {
+    headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=604800' }
+  });
+}
+
+function handleDownloadShot(name) {
+  const key = String(name || '').replace(/\.webp$/, '');
+  const b64 = Object.prototype.hasOwnProperty.call(APP_SHOTS, key) ? APP_SHOTS[key] : '';
+  if (!b64) return new Response('Not found', { status: 404 });
+  return new Response(base64ToBytes(b64), {
+    headers: { 'Content-Type': 'image/webp', 'Cache-Control': 'public, max-age=604800' }
+  });
+}
+
+function downloadPage(version, urls) {
+  const mainApk = urls[0] || APP_APK_FALLBACK;
+  const backups = urls.slice(1);
+  const backupHtml = backups.length
+    ? '<div class="backups">下载慢或失败？试试备用线路：' + backups.map((u, i) => '<a href="' + htmlAttr(u) + '" target="_blank" rel="noopener">线路 ' + (i + 2) + '</a>').join('') + '</div>'
+    : '<div class="backups">下载失败？请稍后重试</div>';
+  const verText = version ? 'v' + htmlAttr(version) : '';
+  const featuresHtml = DOWNLOAD_FEATURES.map((f) => `
+      <section class="feature">
+        <div class="feature-head"><span class="dot" style="background:${f.color};"></span><h3>${htmlAttr(f.name)}</h3></div>
+        <p class="feature-desc">${htmlAttr(f.desc)}</p>
+        <div class="phone"><img loading="lazy" src="/download/shot-${f.key}.webp" width="480" height="1039" alt="${htmlAttr(f.name)}实际界面截图"></div>
+      </section>`).join('');
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>下载卷王课桌</title>
+<meta name="description" content="卷王课桌：专注计时、课表、刷题复习、资料阅读、思维导图与自习室。下载安卓安装包。">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+    color: #3f342a;
+    background: linear-gradient(180deg, #fff7ed 0%, #ffe9d6 100%);
+    padding: 28px 18px calc(28px + env(safe-area-inset-bottom));
+    display: flex; justify-content: center;
+  }
+  .wrap { width: 100%; max-width: 460px; }
+  .wx-tip { display: none; margin-bottom: 16px; padding: 12px 14px; border-radius: 16px; background: #fff4d6; border: 1px solid #f5c26b; color: #7c4a03; font-size: 13px; line-height: 1.6; }
+  .wx-tip.show { display: block; }
+  .hero { text-align: center; margin: 6px 0 22px; }
+  .logo { width: 96px; height: 96px; border-radius: 24px; margin: 0 auto 14px; display: block; background: #fff; box-shadow: 0 18px 36px -16px rgba(120, 72, 30, 0.5); }
+  h1 { margin: 0; font-size: 30px; letter-spacing: 1px; }
+  .tagline { margin: 8px 0 0; font-size: 14px; color: #9c8b79; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 14px; }
+  .chip { padding: 5px 12px; border-radius: 999px; font-size: 12px; color: #8a5a2b; background: rgba(255, 255, 255, 0.72); border: 1px solid rgba(234, 88, 12, 0.14); }
+  .card { background: rgba(255, 255, 255, 0.86); border: 1px solid rgba(255, 255, 255, 0.9); border-radius: 28px; padding: 20px; box-shadow: 0 20px 44px -26px rgba(120, 72, 30, 0.35); margin-bottom: 16px; }
+  .btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 52px; border-radius: 999px; font-size: 16px; font-weight: 700; text-decoration: none; transition: transform .12s ease; }
+  .btn:active { transform: scale(0.98); }
+  .btn-primary { color: #fff; background: linear-gradient(135deg, #fb923c 0%, #f97316 55%, #ea580c 100%); box-shadow: 0 14px 28px -14px rgba(234, 88, 12, 0.75); }
+  .btn-primary .ver { font-size: 12px; font-weight: 600; opacity: 0.88; }
+  .backups { margin-top: 12px; font-size: 12px; line-height: 1.8; color: #9c8b79; text-align: center; }
+  .backups a { color: #c2410c; text-decoration: none; margin: 0 4px; }
+  .qr-card { text-align: center; }
+  .qr-box { display: inline-block; padding: 14px; border-radius: 20px; background: #fff; box-shadow: inset 0 0 0 1px rgba(120, 72, 30, 0.08); }
+  .qr { display: block; width: 176px; height: 176px; }
+  .qr-title { margin-top: 10px; font-size: 14px; font-weight: 700; color: #3f342a; }
+  .qr-url { margin-top: 4px; font-size: 13px; color: #9c8b79; letter-spacing: 0.2px; }
+  .tips { margin: 4px 4px 0; padding: 0; list-style: none; font-size: 12px; line-height: 1.85; color: #8b7b6b; }
+  .tips li { position: relative; padding-left: 14px; }
+  .tips li::before { content: "·"; position: absolute; left: 2px; font-weight: 700; color: #f97316; }
+  .section-title { margin: 30px 4px 6px; font-size: 19px; font-weight: 800; color: #3f342a; letter-spacing: 0.4px; }
+  .section-sub { margin: 0 4px 14px; font-size: 12px; color: #9c8b79; }
+  .feature { background: rgba(255, 255, 255, 0.86); border: 1px solid rgba(255, 255, 255, 0.9); border-radius: 28px; padding: 18px 18px 0; margin-bottom: 16px; box-shadow: 0 20px 44px -26px rgba(120, 72, 30, 0.35); overflow: hidden; }
+  .feature-head { display: flex; align-items: center; gap: 8px; }
+  .feature-head .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .feature-head h3 { margin: 0; font-size: 17px; color: #3f342a; letter-spacing: 0.3px; }
+  .feature-desc { margin: 8px 0 0; font-size: 13px; line-height: 1.75; color: #7b6a58; }
+  .phone { width: 250px; max-width: 100%; margin: 16px auto 0; padding: 8px; border-radius: 34px 34px 0 0; background: #1f2937; box-shadow: 0 18px 36px -20px rgba(63, 52, 42, 0.55); cursor: zoom-in; }
+  .phone img { display: block; width: 100%; height: auto; border-radius: 26px 26px 0 0; }
+  .about-card h3 { margin: 0 0 10px; font-size: 16px; color: #3f342a; }
+  .facts { margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.85; color: #7b6a58; }
+  .facts li { position: relative; padding-left: 16px; margin-bottom: 4px; }
+  .facts li::before { content: "✓"; position: absolute; left: 0; top: 0; font-size: 12px; font-weight: 800; color: #f97316; }
+  .facts strong { color: #3f342a; }
+  .lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(15, 23, 42, 0.9); display: none; align-items: center; justify-content: center; padding: 14px; cursor: zoom-out; }
+  .lightbox.show { display: flex; }
+  .lightbox img { max-width: 100%; max-height: 100%; border-radius: 20px; box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.7); }
+  .lightbox-tip { position: absolute; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom)); text-align: center; font-size: 12px; color: rgba(255, 255, 255, 0.75); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="wx-tip" class="wx-tip">当前在微信 / QQ 内打开，可能无法直接下载。请点击右上角「···」选择「在浏览器打开」，或复制链接到手机浏览器访问。</div>
+  <div class="hero">
+    <img class="logo" src="/download/icon.png" width="96" height="96" alt="卷王课桌图标">
+    <h1>卷王课桌</h1>
+    <p class="tagline">专注 · 课表 · 刷题 · 资料 · 自习室</p>
+    <div class="chips">
+      <span class="chip">番茄专注</span>
+      <span class="chip">课表提醒</span>
+      <span class="chip">刷题复习</span>
+      <span class="chip">资料阅读</span>
+      <span class="chip">思维导图</span>
+      <span class="chip">自习室</span>
+    </div>
+  </div>
+  <div class="card">
+    <a class="btn btn-primary" href="${htmlAttr(mainApk)}" target="_blank" rel="noopener">⬇ 下载安卓安装包${verText ? '<span class="ver">' + verText + '</span>' : ''}</a>
+    ${backupHtml}
+  </div>
+  <h2 class="section-title">板块介绍</h2>
+  <p class="section-sub">以下均为 App 实际界面截图，点击截图可放大查看</p>
+  ${featuresHtml}
+  <div class="card about-card">
+    <h3>为什么用卷王课桌</h3>
+    <ul class="facts">
+      <li><strong>一站式</strong>：专注、课表、刷题、资料、备忘、导图、自习室都在这一个 App 里。</li>
+      <li><strong>数据在自己手里</strong>：学习数据保存在本机，支持导出与导入迁移。</li>
+      <li><strong>离线也能用</strong>：专注、课表、刷题等核心功能断网也能照常使用。</li>
+      <li><strong>七套主题</strong>：玻璃、白色、暖色调、天空蓝、青草绿、樱花粉、曜石黑随心切换。</li>
+    </ul>
+  </div>
+  <h2 class="section-title">扫码分享</h2>
+  <div class="card qr-card">
+    <div class="qr-box">${qrSvg()}</div>
+    <div class="qr-title">扫码下载 / 分享给同学</div>
+    <div class="qr-url">jwkzdesk.dpdns.org/download</div>
+  </div>
+  <ul class="tips">
+    <li>安卓安装包下载后直接打开安装；如系统提示「未知来源」，按提示允许本次安装即可。</li>
+    <li>账号与自习室数据保存在云端；专注、课表、刷题等学习数据保存在各设备本地，可用内置的数据迁移功能导出导入。</li>
+  </ul>
+</div>
+<div id="lightbox" class="lightbox" role="dialog" aria-label="查看大图">
+  <img id="lightbox-img" alt="">
+  <div class="lightbox-tip">点击任意位置关闭</div>
+</div>
+<script>
+(function () {
+  var ua = navigator.userAgent || '';
+  if (/MicroMessenger/i.test(ua) || ua.indexOf('QQ/') >= 0) {
+    var tip = document.getElementById('wx-tip');
+    if (tip) tip.className = 'wx-tip show';
+  }
+  var lb = document.getElementById('lightbox');
+  var lbImg = document.getElementById('lightbox-img');
+  if (lb && lbImg) {
+    var shots = document.querySelectorAll('.phone img');
+    for (var i = 0; i < shots.length; i++) {
+      shots[i].addEventListener('click', function () {
+        lbImg.src = this.getAttribute('src');
+        lb.className = 'lightbox show';
+      });
+    }
+    lb.addEventListener('click', function () { lb.className = 'lightbox'; });
+  }
+})();
+</script>
+</body>
+</html>`;
+}
+
+async function handleDownload() {
+  let version = '';
+  let urls = [];
+  try {
+    const r = await fetch('https://hhhky.github.io/shiyongbujian/announce.json?t=' + Date.now(), {
+      cf: { cacheTtl: 60, cacheEverything: true }
+    });
+    if (r.ok) {
+      const a = await r.json();
+      if (a && typeof a.version === 'string' && /^[0-9][0-9.]*$/.test(a.version)) version = a.version;
+      if (a && Array.isArray(a.urls)) {
+        urls = a.urls.filter((u) => typeof u === 'string' && /^https:\/\//.test(u)).slice(0, 4);
+      }
+    }
+  } catch (e) { /* 使用默认下载地址 */ }
+  return new Response(downloadPage(version, urls), {
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=120' }
+  });
+}
+
 async function handleAdmin(env, url) {
   const token = url.searchParams.get('token') || '';
   if (!env.ADMIN_TOKEN || token !== env.ADMIN_TOKEN) {
@@ -1048,6 +1332,15 @@ export default {
     if (url.pathname === '/api/room/leave' && request.method === 'POST') return handleRoomLeave(request, env);
     if (url.pathname === '/api/stats' && request.method === 'GET') return handleStats(env, url);
     if (url.pathname === '/admin' && request.method === 'GET') return handleAdmin(env, url);
+    if ((url.pathname === '/download' || url.pathname === '/download/') && (request.method === 'GET' || request.method === 'HEAD')) {
+      return handleDownload();
+    }
+    if (url.pathname === '/download/icon.png' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return handleDownloadIcon();
+    }
+    if (url.pathname.indexOf('/download/shot-') === 0 && url.pathname.slice(-5) === '.webp' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return handleDownloadShot(url.pathname.slice('/download/shot-'.length, -'.webp'.length));
+    }
     if (url.pathname === '/') {
       return new Response('usage endpoint ok', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     }

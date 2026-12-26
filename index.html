@@ -1939,6 +1939,14 @@
               </div>
               <svg class="w-4 h-4 shrink-0" style="color: var(--text-tertiary);" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
             </button>
+            <button onclick="gotoAboutItem('promo')" class="about-row widget-card-outer w-full flex items-center gap-3 rounded-[20px] p-4 text-left">
+              <div class="widget-icon-wrap shrink-0"><svg class="widget-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg></div>
+              <div class="flex-1 min-w-0">
+                <h3 class="font-bold text-[15px] leading-snug" style="color: var(--card-text);">推广分享</h3>
+                <p class="text-[11px] leading-relaxed mt-0.5 widget-card-desc" style="color: var(--card-subtext);">生成二维码海报，推荐给同学</p>
+              </div>
+              <svg class="w-4 h-4 shrink-0" style="color: var(--text-tertiary);" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+            </button>
             <button onclick="gotoAboutItem('theme')" class="about-row widget-card-outer w-full flex items-center gap-3 rounded-[20px] p-4 text-left">
               <div class="widget-icon-wrap shrink-0"><svg class="widget-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13-.29-.29-.44-.65-.44-1.12a1.64 1.64 0 0 1 1.67-1.67h2c3.05 0 5.55-2.5 5.55-5.55C22 6.01 17.46 2 12 2Z"/><circle cx="13.5" cy="6.5" r=".9"/><circle cx="8.5" cy="7.5" r=".9"/><circle cx="6.5" cy="12.5" r=".9"/><circle cx="17.5" cy="10.5" r=".9"/></svg></div>
               <div class="flex-1 min-w-0">
@@ -2144,6 +2152,25 @@
               <button id="pf-save-btn" class="rp-btn rp-btn-primary w-full" onclick="pfSaveProfile()">保存修改</button>
               <button id="pf-cancel-btn" class="rp-btn rp-btn-ghost w-full mt-2" onclick="pfCancelEdit()">取消</button>
             </div>
+          </div>
+        </div>
+
+        <!-- About: Promo -->
+        <div id="page-about-promo" class="page p-4 md:p-6 lg:p-8">
+          <div class="mb-5 md:mb-7">
+            <h2 style="color: var(--text-primary);" class="title-gradient text-lg md:text-xl font-bold">推广分享</h2>
+            <p class="text-xs text-gray-400 mt-0.5">把卷王课桌推荐给同学</p>
+          </div>
+          <div class="max-w-md">
+            <div class="rp-poster-wrap">
+              <canvas id="promo-canvas" class="rp-poster-canvas" width="1200" height="1800"></canvas>
+            </div>
+            <div class="flex gap-3">
+              <button class="rp-btn rp-btn-ghost flex-1" onclick="promoSave()">保存二维码</button>
+              <button class="rp-btn rp-btn-primary flex-1" onclick="promoShare()">分享给同学</button>
+            </div>
+            <button class="rp-btn rp-btn-ghost w-full mt-3" onclick="promoCopyLink()">复制下载链接</button>
+            <p class="rp-tip">扫码会打开下载页 jwkzdesk.dpdns.org/download，同学可在这里下载安卓安装包。</p>
           </div>
         </div>
 
@@ -3404,7 +3431,10 @@
   <script src="js/report.js"></script>
   <script src="js/profile.js"></script>
   <script src="js/studyroom.js"></script>
+  <script src="js/promo.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/guard.js"></script>
+  <script src="js/app-main.js"></script>
   <script src="js/tap.js"></script>
   <script src="js/announce.js"></script>
   <script src="js/usage.js"></script>
