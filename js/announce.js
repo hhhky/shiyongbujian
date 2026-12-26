@@ -289,12 +289,21 @@ function showAnnouncement(a) {
   var actions = document.createElement('div');
   actions.className = 'announce-actions';
 
+  // 这条公告带 version 且高于当前 App 版本 → 当作更新提示
+  var canUpdate = announceIsUpdate(a);
+  var urls = announceDownloadUrls(a);
+  // 带 version 的公告只在确实有新版本时才给下载入口，已是最新版的用户就只看说明
+  var showLink = urls.length > 0 && (!a.version || announceHasNewVersion(a));
+  // 强制更新：必须装上才能继续用，不提供关闭按钮，安装前不记已读
+  var forceUpdate = !!(a.force && canUpdate && urls.length);
+
   var closed = false;
   function finish() {
     if (closed) return;
     closed = true;
-    // 普通公告只有勾选「不再显示」才记住；force 公告不能勾选，点按钮即视为已读
-    if (a.force || (muteBox && muteBox.checked)) announceMarkSeen(a.id);
+    // 普通公告只有勾选「不再显示」才记住；force 公告不能勾选，点按钮即视为已读；
+    // 强制更新在拉起安装程序时才记已读（见 onUpdateInstalling）
+    if (!forceUpdate && (a.force || (muteBox && muteBox.checked))) announceMarkSeen(a.id);
     mask.classList.remove('show');
     setTimeout(function() { mask.remove(); }, 220);
   }
@@ -302,12 +311,6 @@ function showAnnouncement(a) {
   // 安装成功后由原生回调触发关闭，需要能拿到本次的 finish
   announceCurrent = a;
   announceCloseFn = finish;
-
-  // 这条公告带 version 且高于当前 App 版本 → 当作更新提示
-  var canUpdate = announceIsUpdate(a);
-  var urls = announceDownloadUrls(a);
-  // 带 version 的公告只在确实有新版本时才给下载入口，已是最新版的用户就只看说明
-  var showLink = urls.length > 0 && (!a.version || announceHasNewVersion(a));
 
   var updateBtn = null;
   if (showLink) {
@@ -347,13 +350,16 @@ function showAnnouncement(a) {
     }
   }
 
-  var close = document.createElement('button');
-  close.type = 'button';
-  close.className = showLink ? 'announce-secondary' : 'announce-primary';
-  close.textContent = canUpdate ? '稍后' : (a.button || '知道了');
-  close.addEventListener('click', finish);
-  actions.appendChild(close);
+  if (!forceUpdate) {
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.className = showLink ? 'announce-secondary' : 'announce-primary';
+    close.textContent = canUpdate ? '稍后' : (a.button || '知道了');
+    close.addEventListener('click', finish);
+    actions.appendChild(close);
+  }
 
+  if (forceUpdate) mask.dataset.forceUpdate = '1';
   card.appendChild(actions);
   mask.appendChild(card);
   document.body.appendChild(mask);

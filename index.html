@@ -1613,6 +1613,58 @@
     .nb-cover-cornell { position: absolute; inset: 14% 10% 10% 10%; }
     .nb-cover-cornell::before { content: ''; position: absolute; top: 0; bottom: 0; left: 30%; width: 1px; background: #d7dce6; }
     .nb-cover-cornell::after { content: ''; position: absolute; left: 0; right: 0; top: 12%; height: 1px; background: #d7dce6; box-shadow: 0 0 0 0 #d7dce6; }
+
+    /* ── 今日战况 / 学习报告 ── */
+    .home-board { padding: 16px; margin-bottom: 16px; border-radius: 24px; cursor: pointer; }
+    .home-board-title { font-size: 15px; font-weight: 700; color: var(--card-text); margin: 0; }
+    .home-board-link { font-size: 12px; font-weight: 600; color: var(--focus-accent-solid); }
+    .home-board-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .home-board-cell {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      padding: 10px 2px; border-radius: 14px; background: rgba(128, 128, 128, 0.10);
+      min-width: 0;
+    }
+    .home-board-num {
+      font-size: 15px; font-weight: 700; color: var(--card-text); line-height: 1.25;
+      white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+    }
+    .home-board-label { font-size: 10px; color: var(--card-subtext); opacity: 0.82; white-space: nowrap; }
+    .rp-seg {
+      display: flex; gap: 4px; padding: 4px; border-radius: 999px;
+      background: rgba(128, 128, 128, 0.10);
+    }
+    .rp-seg-item {
+      flex: 1; text-align: center; padding: 9px 0; border: none; border-radius: 999px;
+      font-size: 13px; font-weight: 600; color: var(--text-secondary); background: transparent; cursor: pointer;
+      transition: background .18s, color .18s;
+    }
+    .rp-seg-item.on {
+      background: var(--focus-gradient); color: var(--focus-accent-onsolid);
+      box-shadow: 0 8px 18px -10px var(--focus-glow);
+    }
+    .rp-date-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+    .rp-date-input {
+      flex: 1; min-width: 0; padding: 10px 12px; border-radius: 14px; font-size: 13px;
+      color: var(--text-primary); background: rgba(128, 128, 128, 0.10);
+      border: 1px solid rgba(128, 128, 128, 0.18); outline: none;
+    }
+    .rp-date-sep { font-size: 12px; color: var(--text-tertiary); flex-shrink: 0; }
+    .rp-poster-wrap { display: flex; justify-content: center; margin: 18px 0 20px; }
+    .rp-poster-canvas {
+      display: block; width: 100%; max-width: 300px; aspect-ratio: 2 / 3;
+      border-radius: 20px; background: #fff7ed;
+      box-shadow: 0 16px 40px -18px rgba(46, 50, 94, 0.35);
+    }
+    .rp-btn {
+      height: 46px; border-radius: 999px; border: none; font-size: 14px; font-weight: 700; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .rp-btn-primary {
+      background: var(--focus-gradient); color: var(--focus-accent-onsolid);
+      box-shadow: 0 12px 26px -12px var(--focus-glow);
+    }
+    .rp-btn-ghost { background: rgba(128, 128, 128, 0.12); color: var(--text-primary); }
+    .rp-tip { text-align: center; font-size: 11px; color: var(--text-tertiary); margin-top: 12px; }
   </style>
   <link rel="manifest" href="manifest.json">
 </head>
@@ -1659,7 +1711,60 @@
             <h2 style="color: var(--text-primary);" class="title-gradient text-lg md:text-xl font-bold">我的部件</h2>
             <p class="text-xs text-gray-400 mt-0.5">点击部件进入使用</p>
           </div>
+          <div id="home-board" class="home-board widget-card-outer" onclick="openReport()">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="home-board-title">今日战况</h3>
+              <span class="home-board-link">学习报告 ›</span>
+            </div>
+            <div class="home-board-grid">
+              <div class="home-board-cell">
+                <span class="home-board-num" id="hb-focus">0 秒</span>
+                <span class="home-board-label">专注</span>
+              </div>
+              <div class="home-board-cell">
+                <span class="home-board-num" id="hb-answered">0</span>
+                <span class="home-board-label">刷题</span>
+              </div>
+              <div class="home-board-cell">
+                <span class="home-board-num" id="hb-memo">0</span>
+                <span class="home-board-label">待办完成</span>
+              </div>
+              <div class="home-board-cell" onclick="event.stopPropagation();openReviewFromBoard()">
+                <span class="home-board-num" id="hb-review">0</span>
+                <span class="home-board-label">待复习错题</span>
+              </div>
+            </div>
+          </div>
           <div id="widgets-grid" class="stagger-list grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 md:gap-4">
+          </div>
+        </div>
+
+        <!-- Report Page -->
+        <div id="page-report" class="page p-4 md:p-8 lg:p-10" style="padding-bottom: calc(1rem + 100px + var(--sab));">
+          <div class="max-w-md mx-auto">
+            <div class="mb-4">
+              <h2 style="color: var(--text-primary);" class="title-gradient text-lg md:text-xl font-bold">学习报告</h2>
+              <p class="text-xs text-gray-400 mt-0.5">选择时间范围，生成今日战况海报</p>
+            </div>
+            <div class="rp-seg" id="rp-seg">
+              <button class="rp-seg-item on" data-range="day" onclick="reportSwitchRange('day')">本日</button>
+              <button class="rp-seg-item" data-range="week" onclick="reportSwitchRange('week')">本周</button>
+              <button class="rp-seg-item" data-range="month" onclick="reportSwitchRange('month')">本月</button>
+              <button class="rp-seg-item" data-range="custom" onclick="reportSwitchRange('custom')">自定义</button>
+            </div>
+            <div id="rp-custom-row" class="rp-date-row hidden">
+              <input type="date" id="rp-start" class="rp-date-input" onchange="reportOnCustomDate()">
+              <span class="rp-date-sep">至</span>
+              <input type="date" id="rp-end" class="rp-date-input" onchange="reportOnCustomDate()">
+            </div>
+            <div class="rp-poster-wrap">
+              <canvas id="report-canvas" class="rp-poster-canvas" width="1200" height="1800"></canvas>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <button class="rp-btn rp-btn-ghost" onclick="reportSave()">保存海报</button>
+              <button class="rp-btn rp-btn-primary" onclick="reportShare()">分享海报</button>
+            </div>
+            <p class="rp-tip">海报包含专注时长、打卡天数、答题与待办完成情况</p>
           </div>
         </div>
 
@@ -1785,10 +1890,12 @@
               <li><strong style="color: var(--card-text);">专注</strong>：正计时与番茄钟、任务管理、学习时长统计、打卡日历与热力图。</li>
               <li><strong style="color: var(--card-text);">资料阅读器</strong>：分类整理并阅读 PDF、图片、Word、Excel、PPT 等资料；平板可用手写笔在 PDF、图片上批注，也可以新建手写笔记本，支持导出合并批注的 PDF。</li>
               <li><strong style="color: var(--card-text);">备忘录</strong>：记录待办事项，配合日历查看安排。</li>
+              <li><strong style="color: var(--card-text);">今日战况与学习报告</strong>：首页汇总当日专注、刷题、待办完成与待复习错题，学习报告可按本日、本周、本月或自定义范围生成海报，保存或分享。</li>
               <li><strong style="color: var(--card-text);">思维导图</strong>：梳理工作流与知识结构，可导出图片分享。</li>
               <li><strong style="color: var(--card-text);">AI 小助手</strong>：正在测试中，敬请期待。</li>
             </ul>
             <p class="text-sm leading-relaxed mt-4" style="color: var(--card-subtext);">提供玻璃、白色、暖色调、天空蓝、青草绿、樱花粉与曜石黑多套主题，支持安装为 PWA，也可以直接使用 Android 安装包；版本更新可在 App 内后台下载并跳转安装。</p>
+            <p class="text-sm leading-relaxed mt-3" style="color: var(--card-subtext);">App 会以匿名方式统计每日使用人数与各部件的使用次数，只包含随机生成的设备标识、版本号和点击计数，不涉及任何个人内容，仅用于了解功能受欢迎程度。</p>
           </div>
         </div>
 
@@ -3045,6 +3152,7 @@
   <script src="js/notify.js"></script>
   <script src="js/ink.js"></script>
   <script src="js/notebook.js"></script>
+  <script src="js/report.js"></script>
   <script src="js/app.js"></script>
   <script src="js/tap.js"></script>
   <script src="js/announce.js"></script>

@@ -190,6 +190,7 @@ function goHome() {
   currentWidget = null;
   currentWorkflowId = null;
   currentAboutItem = null;
+  if (typeof resetReportState === 'function') resetReportState();
 
   // Hide widget pages, show home
   document.querySelectorAll('.page').forEach(function(p){ p.classList.remove('active'); });
@@ -219,6 +220,7 @@ function goHome() {
 
   closePreview();
   renderWidgets();
+  if (typeof refreshHomeBoard === 'function') refreshHomeBoard();
 }
 
 // ── 系统返回键（Android / 鸿蒙）─────────────
@@ -262,15 +264,18 @@ function androidBackCloseOverlay() {
 }
 
 function handleAndroidBack() {
-  // 1. 公告弹窗：有就关掉，不因返回键直接退出 App
+  // 1. 公告弹窗：有就关掉，不因返回键直接退出 App；强制更新公告不响应返回键
   var ann = document.getElementById('announce-mask');
   if (ann) {
+    if (ann.dataset.forceUpdate === '1') return true;
     var annBtn = ann.querySelector('.announce-secondary') || ann.querySelector('.announce-primary');
     if (annBtn) annBtn.click();
     return true;
   }
   // 2. 打开着的浮层 / 弹窗
   if (androidBackCloseOverlay()) return true;
+  // 2.5 学习报告页退回首页
+  if (typeof isReportOpen === 'function' && isReportOpen()) { closeReport(); return true; }
   // 3. 思维导图：具体导图退回导图列表
   if (currentWidget === 'mindmap' && currentWorkflowId) {
     backToWorkflowsList();
@@ -294,8 +299,9 @@ var ABOUT_ITEMS = [
   { id: 'intro', name: '介绍', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>' }
 ];
 
-// 顶部 / 侧边栏返回按钮：关于二级页回关于首页，其余回首页
+// 顶部 / 侧边栏返回按钮：关于二级页回关于首页，学习报告回首页，其余回首页
 function goBack() {
+  if (typeof isReportOpen === 'function' && isReportOpen()) { closeReport(); return; }
   if (currentAboutItem) { backToAbout(); return; }
   goHome();
 }
@@ -473,6 +479,12 @@ function updateThemeSelection() {
 
 // 各版本的更新内容：版本页展示当前安装版本对应的条目
 var APP_CHANGELOG = {
+  '1.3.5': [
+    '首页新增「今日战况」：汇总今日专注、刷题、待办完成与待复习错题',
+    '新增学习报告：支持本日、本周、本月与自定义日期，生成海报并保存或分享到其他应用',
+    '公告与更新提示支持强制更新，安装完成前每次启动继续提示',
+    '介绍页补充匿名使用统计说明'
+  ],
   '1.3.4': [
     '资料阅读器支持手写批注：PDF、图片上可用手写笔写字画线，含钢笔、荧光笔、橡皮、颜色粗细与撤销重做',
     '新增「笔记本」标签：可新建空白、横线、方格、康奈尔模板笔记本，支持多页手写',
@@ -657,6 +669,7 @@ async function init() {
   if (typeof checkMemoReminders === 'function') checkMemoReminders();
   syncMemoNotifications(false);
   if (typeof refreshShuaReviewBadge === 'function') refreshShuaReviewBadge();
+  if (typeof refreshHomeBoard === 'function') refreshHomeBoard();
   // 匿名使用统计：地址来自远程公告，未配置时不发任何请求
   if (typeof usageInit === 'function') usageInit();
 }
@@ -1459,7 +1472,7 @@ async function exportPreviewPdf() {
 }
 
 window.onFileSaved = function (ok, msg) {
-  if (ok) toast('PDF 已保存');
+  if (ok) toast((window.__savedFileLabel || '文件') + ' 已保存');
   else if (msg) toast(msg);
   else toast('未保存');
 };

@@ -279,6 +279,35 @@ public class MainActivity extends BridgeActivity {
                 }
             });
         }
+
+        /** 分享图片等文件：写入缓存后通过系统分享面板发送给其他应用 */
+        @JavascriptInterface
+        public void shareBase64(final String fileName, final String base64, final String mime) {
+            if (base64 == null || base64.isEmpty()) return;
+            runOnUiThread(() -> {
+                try {
+                    byte[] data = Base64.decode(base64, Base64.DEFAULT);
+                    File dir = new File(getCacheDir(), "share");
+                    if (!dir.exists() && !dir.mkdirs()) throw new Exception("无法创建分享目录");
+                    String name = (fileName == null || fileName.isEmpty()) ? "share.png"
+                            : fileName.replaceAll("[^A-Za-z0-9._-]", "_");
+                    File out = new File(dir, name);
+                    try (FileOutputStream os = new FileOutputStream(out)) {
+                        os.write(data);
+                        os.flush();
+                    }
+                    Uri uri = FileProvider.getUriForFile(MainActivity.this,
+                            getPackageName() + ".fileprovider", out);
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType(mime == null || mime.isEmpty() ? "image/png" : mime);
+                    send.putExtra(Intent.EXTRA_STREAM, uri);
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(send, "分享海报"));
+                } catch (Exception e) {
+                    callJs("window.onFileSaved && window.onFileSaved(false, '分享失败')");
+                }
+            });
+        }
     }
 
     /**

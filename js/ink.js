@@ -406,6 +406,7 @@
     var bytes = new Uint8Array(await blob.arrayBuffer());
     if (window.AndroidFile && typeof window.AndroidFile.saveBase64 === 'function') {
       try {
+        window.__savedFileLabel = 'PDF';
         window.AndroidFile.saveBase64(filename, bytesToBase64(bytes), 'application/pdf');
         return 'android';
       } catch (e) { /* 降级到浏览器下载 */ }
