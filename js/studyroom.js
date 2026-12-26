@@ -1,12 +1,13 @@
 // ─────────────────────────────────────────────
-// 自习室：创建 / 加入 6 位房间码，同步在线成员与专注状态
+// 自习室：创建 / 加入 6 位房间码，同步成员与专注状态
 //   只上传匿名设备 ID、昵称、是否在专注、今日专注秒数；
-//   房间内不提供聊天，成员超时无心跳自动离线
+//   每 5 分钟同步一次，房间内不提供聊天，离线成员保留在列表里
 // ─────────────────────────────────────────────
 (function () {
   'use strict';
 
-  var HEARTBEAT_MS = 10000;
+  var SYNC_MS = 5 * 60 * 1000;
+  var TICK_MS = 30 * 1000;
   var SESSION_KEY = 'jwkz-sr-session';
   var NICK_KEY = 'jwkz-sr-nickname';
   var DEVICE_KEY = 'jwkz-usage-device';
@@ -21,8 +22,7 @@
     endpoint: '',
     joined: false,
     members: [],
-    conn: 'idle', // idle | connecting | ok | error
-    failCount: 0,
+    lastSyncAt: 0,
     timer: null,
     syncing: false,
     started: false
@@ -182,7 +182,6 @@
       room.classList.remove('hidden');
       var code = el('sr-room-code'); if (code) code.textContent = S.room;
       renderMembers();
-      updateConn();
     } else {
       room.classList.add('hidden');
       entry.classList.remove('hidden');
@@ -204,6 +203,9 @@
     var list = S.members.slice().sort(function (a, b) {
       if (a.self) return -1;
       if (b.self) return 1;
+      var ao = a.online !== false;
+      var bo = b.online !== false;
+      if (ao !== bo) return ao ? -1 : 1;
       return 0;
     });
     var count = el('sr-member-count');
@@ -214,36 +216,20 @@
     }
     box.innerHTML = list.map(function (m) {
       var name = m.nickname || '同学';
-      var focusing = m.status === 'focus';
+      var online = m.online !== false;
+      var focusing = online && m.status === 'focus';
       var escName = (typeof esc === 'function') ? esc(name) : name.replace(/[<>&]/g, '');
-      return '<div class="sr-member' + (m.self ? ' is-self' : '') + '">'
+      var badgeCls = !online ? ' is-offline' : (focusing ? ' is-focus' : '');
+      var badgeText = !online ? '离线' : (focusing ? '专注中' : '在线');
+      return '<div class="sr-member' + (m.self ? ' is-self' : '') + (online ? '' : ' is-offline') + '">'
         + '<div class="sr-avatar" style="background:' + avatarColor(name) + ';">' + escName.slice(0, 1) + '</div>'
         + '<div class="sr-member-main">'
         + '<div class="sr-member-name">' + escName + (m.self ? '<span class="sr-me-tag">我</span>' : '') + '</div>'
         + '<div class="sr-member-sub">今日专注 ' + formatFocusDuration(m.focusSec || 0) + '</div>'
         + '</div>'
-        + '<span class="sr-status' + (focusing ? ' is-focus' : '') + '">' + (focusing ? '专注中' : '在线') + '</span>'
+        + '<span class="sr-status' + badgeCls + '">' + badgeText + '</span>'
         + '</div>';
     }).join('');
-  }
-
-  function updateConn() {
-    var node = el('sr-conn');
-    if (!node) return;
-    node.classList.remove('is-error');
-    if (S.conn === 'ok') {
-      node.textContent = '已连接' + (S.members.length > 1 ? ' · ' + S.members.length + ' 人在线' : ' · 邀请同学加入吧');
-    } else if (S.conn === 'connecting') {
-      node.textContent = '正在连接…';
-    } else if (S.conn === 'error') {
-      node.classList.add('is-error');
-      node.textContent = S.failCount >= 3 ? '连接中断，正在重连…' : '网络不稳定，重试中…';
-    }
-  }
-
-  function setConn(v) {
-    S.conn = v;
-    if (isPageActive()) updateConn();
   }
 
   function setBtnBusy(id, busy, text) {
@@ -253,13 +239,19 @@
     btn.textContent = text;
   }
 
-  // ── 心跳 ──────────────────────────────────
+  // ── 每 5 分钟同步一次 ────────────────────
+  function maybeSync() {
+    if (!S.joined || !S.room) return;
+    if (Date.now() - S.lastSyncAt < SYNC_MS) return;
+    syncNow();
+  }
+
   function startHeartbeat() {
     if (S.timer) clearInterval(S.timer);
     S.timer = setInterval(function () {
       if (document.visibilityState === 'hidden') return;
-      syncNow();
-    }, HEARTBEAT_MS);
+      maybeSync();
+    }, TICK_MS);
   }
 
   function stopHeartbeat() {
@@ -270,7 +262,6 @@
   async function syncNow() {
     if (!S.joined || !S.room || S.syncing) return;
     S.syncing = true;
-    if (S.failCount === 0) setConn('connecting');
     try {
       var info = await buildSelfPayload();
       var data = await postJson('/api/room/sync', {
@@ -282,8 +273,7 @@
       });
       S.room = data.room || S.room;
       S.members = data.members || [];
-      S.failCount = 0;
-      setConn('ok');
+      S.lastSyncAt = Date.now();
       renderIfActive();
     } catch (e) {
       var code = e && e.code;
@@ -291,8 +281,6 @@
         roomGone();
         return;
       }
-      S.failCount++;
-      setConn('error');
     } finally {
       S.syncing = false;
     }
@@ -302,8 +290,7 @@
     S.joined = false;
     S.room = '';
     S.members = [];
-    S.failCount = 0;
-    S.conn = 'idle';
+    S.lastSyncAt = 0;
     stopHeartbeat();
     clearSession();
     renderIfActive();
@@ -314,8 +301,7 @@
     S.room = data.room;
     S.joined = true;
     S.members = data.members || [];
-    S.failCount = 0;
-    S.conn = 'ok';
+    S.lastSyncAt = Date.now();
     saveSession();
     startHeartbeat();
     render();
@@ -405,8 +391,7 @@
     S.joined = false;
     S.room = '';
     S.members = [];
-    S.failCount = 0;
-    S.conn = 'idle';
+    S.lastSyncAt = 0;
     stopHeartbeat();
     clearSession();
     renderIfActive();
@@ -465,7 +450,7 @@
 
   function srOnEnter() {
     render();
-    if (S.joined) syncNow();
+    maybeSync();
   }
 
   function srInit() {
@@ -482,7 +467,7 @@
       syncNow();
     }
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible' && S.joined) syncNow();
+      if (document.visibilityState === 'visible' && S.joined) maybeSync();
     });
   }
 

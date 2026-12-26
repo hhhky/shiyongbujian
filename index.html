@@ -1695,14 +1695,15 @@
       background: var(--focus-gradient); color: var(--focus-accent-onsolid);
       box-shadow: 0 8px 18px -10px var(--focus-glow);
     }
-    .sr-conn { font-size: 11px; color: var(--text-tertiary); margin-top: 12px; }
-    .sr-conn.is-error { color: #ef4444; }
     .sr-member {
       display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 18px; margin-bottom: 10px;
       background: var(--card-bg); backdrop-filter: var(--card-backdrop); -webkit-backdrop-filter: var(--card-backdrop);
       border: var(--card-border); box-shadow: var(--card-box-shadow);
     }
     .sr-member.is-self { border-color: var(--focus-accent-line); }
+    .sr-member.is-offline .sr-avatar { opacity: 0.5; }
+    .sr-member.is-offline .sr-member-name,
+    .sr-member.is-offline .sr-member-sub { opacity: 0.65; }
     .sr-avatar {
       width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0; color: #fff;
       font-size: 17px; font-weight: 700; display: flex; align-items: center; justify-content: center;
@@ -1722,6 +1723,7 @@
       background: rgba(128, 128, 128, 0.12); color: var(--text-secondary);
     }
     .sr-status.is-focus { background: var(--focus-accent-soft); color: var(--focus-accent-solid); }
+    .sr-status.is-offline { background: rgba(128, 128, 128, 0.08); color: var(--text-tertiary); }
     .sr-leave {
       width: 100%; height: 44px; border-radius: 999px; margin-top: 16px; cursor: pointer;
       border: 1px solid rgba(239, 68, 68, 0.3); background: rgba(239, 68, 68, 0.08);
@@ -1854,7 +1856,7 @@
                 <input id="sr-code-input" class="sr-input sr-code-input mb-3" maxlength="6" placeholder="房间码" autocomplete="off" autocapitalize="characters" oninput="srOnCodeInput()">
                 <button id="sr-join-btn" class="rp-btn rp-btn-ghost w-full" onclick="srJoinRoom()">加入房间</button>
               </div>
-              <p class="sr-tip">自习室只显示昵称、今日专注时长和是否在专注，不提供聊天；保持 App 打开并开启专注计时，同学就能看到你正在学习。关闭 App 约 45 秒后会自动离线。</p>
+              <p class="sr-tip">自习室只显示昵称、今日专注时长和是否在专注，不提供聊天；保持 App 打开并开启专注计时，同学就能看到你正在学习。关闭 App 后会显示为离线。</p>
             </div>
             <div id="sr-room" class="hidden">
               <div class="sr-code-card widget-card-outer">
@@ -1864,15 +1866,13 @@
                   <button class="sr-mini-btn" onclick="srCopyCode()">复制房间码</button>
                   <button class="sr-mini-btn primary" onclick="srShareCode()">邀请同学</button>
                 </div>
-                <div class="sr-conn" id="sr-conn">正在连接…</div>
               </div>
               <div class="flex items-center justify-between mb-2 px-1">
                 <h3 class="font-bold text-[14px]" style="color: var(--text-primary);">房间成员 <span id="sr-member-count" class="font-normal" style="color: var(--text-tertiary);"></span></h3>
-                <span class="text-[11px]" style="color: var(--text-tertiary);">每 10 秒自动同步</span>
               </div>
               <div id="sr-members"></div>
               <button class="sr-leave" onclick="srLeaveRoom()">离开房间</button>
-              <p class="sr-tip">去「专注」里开启计时后，房间成员会看到你处于「专注中」；离开房间或长时间无响应后会自动从成员列表移除。</p>
+              <p class="sr-tip">去「专注」里开启计时后，房间成员会看到你处于「专注中」；离线成员会保留在列表里，只有自己离开房间时才会移除。</p>
             </div>
           </div>
         </div>

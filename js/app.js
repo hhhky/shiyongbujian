@@ -14,7 +14,7 @@ const COLORS = [
   '#3b82f6','#60a5fa','#6366f1','#8b5cf6','#7c3aed','#6d28d9'
 ];
 
-const APP_VERSION = '1.3.6';
+const APP_VERSION = '1.3.4';
 let selectedColor = COLORS[0];
 let selectedFile = null;
 let selectedUploadCat = null;
@@ -499,6 +499,10 @@ function updateThemeSelection() {
 
 // 各版本的更新内容：版本页展示当前安装版本对应的条目
 var APP_CHANGELOG = {
+  '1.3.7': [
+    '自习室改为每 5 分钟自动同步一次，页面不再显示同步间隔与连接状态',
+    '房间成员改为显示「在线 / 专注中 / 离线」，离线成员会保留在房间里，只有主动离开才会移除'
+  ],
   '1.3.6': [
     '新增「自习室」：位于首页底部一级导航，可用 6 位房间码创建或加入房间，和同学一起专注',
     '房间内实时显示成员昵称、在线状态、是否在专注与今日专注时长，每 10 秒自动同步，断线自动重连',
