@@ -1573,6 +1573,46 @@
     .export-menu button:hover { background: rgba(128,128,128,0.12); }
     .export-menu .export-note { color: var(--text-tertiary); }
     .export-menu .export-sep { border-top: 1px solid rgba(128,128,128,0.2); }
+
+    /* ── 手写批注 / 笔记本 ── */
+    .ink-toolbar {
+      display: flex; align-items: center; gap: 4px;
+      padding: 6px 10px; overflow-x: auto; flex-wrap: nowrap;
+      color: #fff; scrollbar-width: none;
+    }
+    .ink-toolbar::-webkit-scrollbar { display: none; }
+    .ink-tb-group { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
+    .ink-tb-right { margin-left: auto; }
+    .ink-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 34px; height: 34px; border-radius: 10px; flex-shrink: 0;
+      color: rgba(255,255,255,0.75); background: transparent; border: none; cursor: pointer;
+      transition: background .15s, color .15s;
+    }
+    .ink-btn:hover { background: rgba(255,255,255,0.12); color: #fff; }
+    .ink-btn.is-active { background: rgba(139,92,246,0.5); color: #fff; }
+    .ink-btn:disabled { opacity: .35; cursor: default; }
+    .ink-size-dot { display: inline-block; border-radius: 50%; background: currentColor; }
+    .ink-swatch {
+      width: 22px; height: 22px; border-radius: 50%; padding: 0; flex-shrink: 0;
+      border: 2px solid rgba(255,255,255,0.35); cursor: pointer;
+    }
+    .ink-swatch.is-active { border-color: #fff; box-shadow: 0 0 0 2px rgba(139,92,246,0.85); }
+    .ink-sep { width: 1px; height: 20px; background: rgba(255,255,255,0.16); flex-shrink: 0; }
+    .ink-overlay { display: block; }
+    .nb-cover { background: #fff; position: relative; overflow: hidden; }
+    .nb-cover-lines {
+      position: absolute; inset: 18% 10% 10% 10%;
+      background: repeating-linear-gradient(to bottom, transparent 0 9px, #d7dce6 9px 10px);
+    }
+    .nb-cover-grid {
+      position: absolute; inset: 14% 10% 10% 10%;
+      background-image: linear-gradient(to right, #e2e7ef 1px, transparent 1px), linear-gradient(to bottom, #e2e7ef 1px, transparent 1px);
+      background-size: 12px 12px;
+    }
+    .nb-cover-cornell { position: absolute; inset: 14% 10% 10% 10%; }
+    .nb-cover-cornell::before { content: ''; position: absolute; top: 0; bottom: 0; left: 30%; width: 1px; background: #d7dce6; }
+    .nb-cover-cornell::after { content: ''; position: absolute; left: 0; right: 0; top: 12%; height: 1px; background: #d7dce6; box-shadow: 0 0 0 0 #d7dce6; }
   </style>
   <link rel="manifest" href="manifest.json">
 </head>
@@ -1743,7 +1783,7 @@
             <p class="text-sm leading-relaxed mb-4" style="color: var(--card-text);">卷王课桌是一款本地优先的效率工具集合，把学习与整理中常用的小工具收进一个 App，数据只保存在你自己的设备上。</p>
             <ul class="text-sm leading-relaxed space-y-2.5" style="color: var(--card-subtext);">
               <li><strong style="color: var(--card-text);">专注</strong>：正计时与番茄钟、任务管理、学习时长统计、打卡日历与热力图。</li>
-              <li><strong style="color: var(--card-text);">资料阅读器</strong>：分类整理并阅读 PDF、图片、Word、Excel、PPT 等资料。</li>
+              <li><strong style="color: var(--card-text);">资料阅读器</strong>：分类整理并阅读 PDF、图片、Word、Excel、PPT 等资料；平板可用手写笔在 PDF、图片上批注，也可以新建手写笔记本，支持导出合并批注的 PDF。</li>
               <li><strong style="color: var(--card-text);">备忘录</strong>：记录待办事项，配合日历查看安排。</li>
               <li><strong style="color: var(--card-text);">思维导图</strong>：梳理工作流与知识结构，可导出图片分享。</li>
               <li><strong style="color: var(--card-text);">AI 小助手</strong>：正在测试中，敬请期待。</li>
@@ -1779,6 +1819,22 @@
           </div>
           <div id="files-list" class="stagger-list grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             <div class="text-center text-gray-400 py-12 text-sm col-span-full">还没有上传资料</div>
+          </div>
+        </div>
+
+        <!-- Notebooks Page -->
+        <div id="page-notebooks" class="page p-4 md:p-6 lg:p-8">
+          <div class="max-w-5xl mx-auto">
+            <div class="flex items-center justify-between mb-5 md:mb-7">
+              <div>
+                <h2 style="color: var(--text-primary);" class="title-gradient text-lg md:text-xl font-bold">笔记本</h2>
+                <p class="text-xs text-gray-400 mt-0.5">空白手写本，平板可用手写笔书写</p>
+              </div>
+              <button onclick="showNbCreate()" class="btn-gradient text-white text-sm px-5 py-2.5 rounded-full font-semibold shadow-lg">＋ 新建笔记本</button>
+            </div>
+            <div id="notebooks-list" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+              <div class="text-center text-gray-400 py-12 text-sm col-span-full">还没有笔记本，点击上方新建</div>
+            </div>
           </div>
         </div>
 
@@ -2492,6 +2548,7 @@
       <div class="flex-1 overflow-auto flex items-center justify-center p-2 md:p-8" id="preview-content" onwheel="onWheelZoom(event)" ontouchstart="onPreviewTouchStart(event)" ontouchmove="onPreviewTouchMove(event)" ontouchend="onPreviewTouchEnd(event)">
         <div class="text-white/60 text-center text-sm">加载中...</div>
       </div>
+      <div id="preview-ink-toolbar" class="hidden shrink-0" style="background: rgba(255,255,255,0.05); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-top: 1px solid rgba(255,255,255,0.08);"></div>
       <div id="preview-controls" class="hidden flex items-center justify-center gap-2 py-1.5 px-3 text-white shrink-0 flex-wrap" style="background: rgba(255,255,255,0.05); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); padding-bottom: calc(0.375rem + var(--sab)); border-top: 1px solid rgba(255,255,255,0.08);">
         <button onclick="previewPrevPage()" id="btn-prev-page" class="hidden btn-jelly transition-transform p-2 text-white/70 hover:text-white"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg></button>
         <span class="text-sm min-w-[2.5rem] text-center text-white/80" id="pdf-page-indicator" style="display:none">1/1</span>
@@ -2502,6 +2559,45 @@
           <span class="text-white/50 text-xs">%</span>
         </div>
         <button onclick="resetZoom()" class="btn-jelly transition-transform px-2.5 py-1 text-xs text-white/50 hover:text-white/80 rounded-[14px] hover:bg-white/10">重置</button>
+        <button onclick="toggleNoteMode()" id="btn-note-mode" class="hidden btn-jelly transition-transform px-3 py-1 text-xs text-white/70 hover:text-white rounded-[14px] hover:bg-white/10">批注</button>
+        <button onclick="exportPreviewPdf()" id="btn-export-pdf" class="hidden btn-jelly transition-transform px-3 py-1 text-xs text-white/70 hover:text-white rounded-[14px] hover:bg-white/10">导出 PDF</button>
+      </div>
+    </div>
+
+    <!-- Notebook Overlay -->
+    <div id="nb-overlay" class="preview-overlay fixed inset-0 hidden flex flex-col" style="z-index:9999; background: linear-gradient(180deg, #1a1025 0%, #0f0a1a 100%);">
+      <div class="flex items-center justify-between px-3 py-1.5 text-white shrink-0" style="background: rgba(255,255,255,0.05); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); padding-top: calc(0.375rem + var(--sat)); min-height: calc(36px + var(--sat)); border-bottom: 1px solid rgba(255,255,255,0.08);">
+        <button onclick="closeNotebookEditor()" class="text-white/80 hover:text-white btn-jelly transition-all p-1">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+        <span class="text-sm font-medium truncate mx-2 text-white/90" id="nb-editor-title">笔记本</span>
+        <button onclick="exportNotebookPdf()" class="text-white/75 hover:text-white btn-jelly transition-all px-3 py-1 text-xs rounded-[14px] hover:bg-white/10">导出 PDF</button>
+      </div>
+      <div id="nb-toolbar" class="shrink-0" style="background: rgba(255,255,255,0.05); border-bottom: 1px solid rgba(255,255,255,0.08);"></div>
+      <div id="nb-stage-wrap" class="flex-1 min-h-0 flex items-center justify-center overflow-auto p-2 md:p-4" ontouchstart="nbTouchStart(event)" ontouchend="nbTouchEnd(event)">
+        <canvas id="nb-canvas" style="display:block; border-radius:6px; box-shadow: 0 8px 30px rgba(0,0,0,.35); background:#fff;"></canvas>
+      </div>
+      <div id="nb-pager" class="flex items-center justify-center gap-2 py-1.5 px-3 text-white shrink-0 flex-wrap" style="background: rgba(255,255,255,0.05); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); padding-bottom: calc(0.375rem + var(--sab)); border-top: 1px solid rgba(255,255,255,0.08);">
+        <button onclick="notebookPrevPage()" class="btn-jelly transition-transform p-2 text-white/70 hover:text-white" aria-label="上一页"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg></button>
+        <span class="text-sm min-w-[2.5rem] text-center text-white/80" id="nb-page-indicator">1/1</span>
+        <button onclick="notebookNextPage()" class="btn-jelly transition-transform p-2 text-white/70 hover:text-white" aria-label="下一页"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg></button>
+        <span class="text-white/20 mx-1">|</span>
+        <button onclick="notebookAddPage()" class="btn-jelly transition-transform px-3 py-1 text-xs text-white/70 hover:text-white rounded-[14px] hover:bg-white/10">＋ 添加页</button>
+        <button onclick="notebookDeletePage()" class="btn-jelly transition-transform px-3 py-1 text-xs text-white/70 hover:text-white rounded-[14px] hover:bg-white/10">删除本页</button>
+      </div>
+    </div>
+
+    <!-- New Notebook Modal -->
+    <div id="nb-create-modal" class="fixed inset-0 hidden flex items-end md:items-center justify-center modal-sheet" style="z-index:9998; background: rgba(0,0,0,0.5); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);">
+      <div class="bg-white rounded-t-[28px] md:rounded-[28px] w-full md:max-w-md p-5 shadow-2xl" style="padding-bottom: calc(1.25rem + var(--sab));">
+        <h3 class="title-gradient text-lg font-bold mb-4" style="color: var(--text-primary);">新建笔记本</h3>
+        <input type="text" id="nb-name-input" placeholder="笔记本名称，如：高数笔记" class="w-full border border-gray-200 rounded-[20px] px-4 py-3 text-sm mb-4 focus:outline-none focus:border-gray-400 focus:ring-1 focus:ring-gray-200 transition-all bg-gray-50">
+        <label class="block text-sm font-semibold text-gray-700 mb-2">纸张模板</label>
+        <div id="nb-template-chips" class="flex flex-wrap gap-2 mb-5"></div>
+        <div class="flex gap-3">
+          <button onclick="hideNbCreate()" class="flex-1 py-3 rounded-full text-sm font-semibold bg-gray-100 text-gray-600">取消</button>
+          <button onclick="confirmCreateNotebook()" class="btn-gradient flex-1 py-3 rounded-full text-sm font-semibold text-white">创建</button>
+        </div>
       </div>
     </div>
 
@@ -2947,6 +3043,8 @@
   <script src="js/shua.js"></script>
   <script src="js/data-transfer.js"></script>
   <script src="js/notify.js"></script>
+  <script src="js/ink.js"></script>
+  <script src="js/notebook.js"></script>
   <script src="js/app.js"></script>
   <script src="js/tap.js"></script>
   <script src="js/announce.js"></script>

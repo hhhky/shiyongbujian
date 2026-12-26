@@ -1,5 +1,5 @@
 const DB_NAME = 'ReviewAppDB';
-const DB_VERSION = 9;
+const DB_VERSION = 10;
 // 其他模块（如刷题存储）共用同一个版本号，避免各处写死后不一致
 window.__DB_VERSION = DB_VERSION;
 
@@ -117,6 +117,16 @@ function upgradeSchema(db, oldVersion, tx) {
       db.createObjectStore('shua_review', { keyPath: 'qid' });
     }
   }
+
+  // v10：手写批注页（ink_pages）+ 笔记本（notebooks）
+  if (oldVersion < 10) {
+    if (!db.objectStoreNames.contains('ink_pages')) {
+      db.createObjectStore('ink_pages', { keyPath: 'key' });
+    }
+    if (!db.objectStoreNames.contains('notebooks')) {
+      db.createObjectStore('notebooks', { keyPath: 'id', autoIncrement: true });
+    }
+  }
 }
 
 function openDB() {
@@ -198,7 +208,8 @@ async function getFileById(id) {
 }
 
 async function deleteFile(id) {
-  return dbOp('files', 'readwrite', (s) => s.delete(id));
+  await dbOp('files', 'readwrite', (s) => s.delete(id));
+  try { await deleteInkByPrefix('doc:' + Number(id) + ':'); } catch (e) { /* 忽略清理失败 */ }
 }
 
 async function updateFileName(id, newName) {
@@ -520,4 +531,67 @@ async function getAppAsset(key) {
 
 async function deleteAppAsset(key) {
   return dbOp('app_assets', 'readwrite', (s) => s.delete(key));
+}
+
+// ── 手写批注页 / 笔记本 ─────────────────────
+// ink_pages: { key: 'doc:<fileId>:<pageIndex>' | 'nb:<notebookId>:<pageId>', strokes: [...], updatedAt }
+async function getInkPage(key) {
+  const row = await dbOp('ink_pages', 'readonly', (s) => s.get(key));
+  return row || null;
+}
+
+async function putInkPage(key, strokes) {
+  if (!strokes || !strokes.length) {
+    return dbOp('ink_pages', 'readwrite', (s) => s.delete(key));
+  }
+  return dbOp('ink_pages', 'readwrite', (s) => s.put({ key: key, strokes: strokes, updatedAt: Date.now() }));
+}
+
+async function deleteInkByPrefix(prefix) {
+  return new Promise((resolve, reject) => {
+    const openReq = indexedDB.open(DB_NAME, DB_VERSION);
+    openReq.onupgradeneeded = (e) => upgradeSchema(e.target.result, e.oldVersion || 0, e.target.transaction);
+    openReq.onsuccess = (e) => {
+      const db = e.target.result;
+      const tx = db.transaction('ink_pages', 'readwrite');
+      const store = tx.objectStore('ink_pages');
+      let removed = 0;
+      store.openCursor().onsuccess = (ev) => {
+        const cur = ev.target.result;
+        if (!cur) return;
+        if (String(cur.key).indexOf(prefix) === 0) {
+          cur.delete();
+          removed++;
+        }
+        cur.continue();
+      };
+      tx.oncomplete = () => { db.close(); resolve(removed); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+    openReq.onerror = (e) => reject(e.target.error);
+  });
+}
+
+async function getNotebooks() {
+  const list = await dbOp('notebooks', 'readonly', (s) => s.getAll());
+  return (list || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+async function getNotebook(id) {
+  return dbOp('notebooks', 'readonly', (s) => s.get(Number(id)));
+}
+
+async function addNotebook(notebook) {
+  return dbOp('notebooks', 'readwrite', (s) => s.add(notebook));
+}
+
+async function saveNotebook(notebook) {
+  notebook.updatedAt = Date.now();
+  return dbOp('notebooks', 'readwrite', (s) => s.put(notebook));
+}
+
+async function deleteNotebook(id) {
+  const key = Number(id);
+  await dbOp('notebooks', 'readwrite', (s) => s.delete(key));
+  try { await deleteInkByPrefix('nb:' + key + ':'); } catch (e) { /* 忽略清理失败 */ }
 }

@@ -14,7 +14,7 @@ const COLORS = [
   '#3b82f6','#60a5fa','#6366f1','#8b5cf6','#7c3aed','#6d28d9'
 ];
 
-const APP_VERSION = '1.3.3';
+const APP_VERSION = '1.3.4';
 let selectedColor = COLORS[0];
 let selectedFile = null;
 let selectedUploadCat = null;
@@ -32,6 +32,9 @@ let previewPager = { kind: '', total: 0, index: 0 };
 let wordPages = [];
 let pptSlides = [];
 let previewSwipe = null;
+let previewCat = '';
+let noteMode = false;
+let previewExporting = false;
 
 // ── Widget Registry ────────────────────────
 // 图标统一用内联 SVG：系统 emoji 在不同手机上字体不同，尺寸与造型都不可控。
@@ -79,6 +82,7 @@ const WIDGETS = [
     tabs: [
       { id: 'categories', name: '分类管理', shortName: '分类', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>' },
       { id: 'files', name: '资料列表', shortName: '资料', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>' },
+      { id: 'notebooks', name: '笔记本', shortName: '笔记', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a2 2 0 012-2h12a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V5z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7v10M8 12h8"/>' },
       { id: 'upload', name: '上传资料', shortName: '上传', svg: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>' }
     ]
   },
@@ -223,6 +227,8 @@ function goHome() {
 function androidBackCloseOverlay() {
   var overlays = [
     ['preview-overlay', 'closePreview'],
+    ['nb-overlay', 'closeNotebookEditor'],
+    ['nb-create-modal', 'hideNbCreate'],
     ['category-modal', 'hideCategoryModal'],
     ['memo-modal', 'hideMemoModal'],
     ['workflow-modal', 'hideWorkflowModal'],
@@ -467,6 +473,12 @@ function updateThemeSelection() {
 
 // 各版本的更新内容：版本页展示当前安装版本对应的条目
 var APP_CHANGELOG = {
+  '1.3.4': [
+    '资料阅读器支持手写批注：PDF、图片上可用手写笔写字画线，含钢笔、荧光笔、橡皮、颜色粗细与撤销重做',
+    '新增「笔记本」标签：可新建空白、横线、方格、康奈尔模板笔记本，支持多页手写',
+    '批注与笔记本都支持导出合并笔迹的 PDF，App 内保存到选择的位置',
+    '平板恢复横竖屏自适应，手机端以阅读查看为主'
+  ],
   '1.3.3': [
     '「资料管理」更名为「资料阅读器」',
     '阅读 Word 与 PPT 时支持单指左右或上下滑动翻页，同时保留底部按钮与页码',
@@ -747,6 +759,7 @@ function switchTab(tab) {
 
   if (currentWidget === 'review') {
     if (tab === 'files') { renderCategoryFilter(); renderFiles(); }
+    if (tab === 'notebooks' && typeof renderNotebooks === 'function') renderNotebooks();
     if (tab === 'upload') renderUploadCategories();
   } else if (currentWidget === 'memo') {
     if (tab === 'memos') renderMemos();
@@ -1073,9 +1086,10 @@ function applyZoom() {
   } else {
     var img = content.querySelector('img');
     if (img) {
-      img.style.transform = 'scale(' + zoomLevel + ')';
-      img.style.transformOrigin = 'center center';
-      img.style.transition = 'transform 0.15s ease';
+      var imgStage = img.closest('.ink-stage') || img;
+      imgStage.style.transform = 'scale(' + zoomLevel + ')';
+      imgStage.style.transformOrigin = 'center center';
+      imgStage.style.transition = 'transform 0.15s ease';
     }
   }
 }
@@ -1121,6 +1135,7 @@ function onPreviewTouchEnd(e) {
   if (e.touches.length < 2) {
     pinchDist0 = 0;
   }
+  if (window.Ink && Ink.touchDrawActive()) { previewSwipe = null; return; }
   if (!previewSwipe) return;
   if (e.touches.length > 0) return;
   var t = e.changedTouches && e.changedTouches[0];
@@ -1268,6 +1283,8 @@ async function previewFile(id) {
   previewFileId = id;
   var file = await getFileById(id);
   if (!file) return;
+  if (window.Ink) Ink.detach();
+  noteMode = false;
   document.getElementById('preview-overlay').classList.remove('hidden');
   document.getElementById('preview-title').textContent = file.name;
   document.getElementById('preview-controls').classList.remove('hidden');
@@ -1277,8 +1294,20 @@ async function previewFile(id) {
   pptSlides = [];
   setZoom(1);
   setPreviewPager(0);
+  resetPreviewNoteControls();
 
   var cat = getFileCategory(file.type, file.name);
+  previewCat = cat;
+  var canAnnotate = cat === 'pdf' || cat === 'image';
+  var noteBtn = document.getElementById('btn-note-mode');
+  var exportBtn = document.getElementById('btn-export-pdf');
+  if (noteBtn) noteBtn.classList.toggle('hidden', !canAnnotate);
+  if (exportBtn) exportBtn.classList.toggle('hidden', !canAnnotate);
+  if (canAnnotate) {
+    var inkBar = document.getElementById('preview-ink-toolbar');
+    if (inkBar) inkBar.innerHTML = Ink.toolbarHtml();
+  }
+
   if (cat === 'pdf') {
     await renderPdf(file.data);
   } else if (cat === 'word') {
@@ -1291,6 +1320,149 @@ async function previewFile(id) {
     renderImage(file.data, file.type);
   }
 }
+
+function isTabletLayout() {
+  return window.innerWidth >= 768;
+}
+
+function resetPreviewNoteControls() {
+  var tb = document.getElementById('preview-ink-toolbar');
+  var btn = document.getElementById('btn-note-mode');
+  if (tb) tb.classList.add('hidden');
+  if (btn) {
+    btn.classList.remove('is-active');
+    btn.textContent = '批注';
+  }
+  if (window.Ink) {
+    Ink.setEnabled(false);
+    Ink.setAllowTouch(false);
+  }
+}
+
+function toggleNoteMode() {
+  if (previewCat !== 'pdf' && previewCat !== 'image') {
+    toast('当前格式暂不支持手写批注');
+    return;
+  }
+  noteMode = !noteMode;
+  var tb = document.getElementById('preview-ink-toolbar');
+  var btn = document.getElementById('btn-note-mode');
+  if (tb) tb.classList.toggle('hidden', !noteMode);
+  if (btn) {
+    btn.classList.toggle('is-active', noteMode);
+    btn.textContent = noteMode ? '完成' : '批注';
+  }
+  if (window.Ink) {
+    Ink.setEnabled(noteMode);
+    // 平板：笔写、手指翻页；手机：进入批注后手指书写（查看为主，一般不会进）
+    Ink.setAllowTouch(noteMode && !isTabletLayout());
+    Ink.syncToolbars();
+  }
+  if (noteMode && !isTabletLayout()) toast('手指书写模式已开启，点「完成」退出');
+}
+
+function makeInkOverlay(parent, cssW, cssH) {
+  var overlay = document.createElement('canvas');
+  overlay.className = 'ink-overlay';
+  overlay.style.position = 'absolute';
+  overlay.style.left = '0';
+  overlay.style.top = '0';
+  overlay.style.borderRadius = '4px';
+  parent.appendChild(overlay);
+  return overlay;
+}
+
+async function attachDocInk(overlay, cssW, cssH, pageIndex) {
+  if (!window.Ink || previewFileId === null) return;
+  var key = 'doc:' + previewFileId + ':' + pageIndex;
+  var row = null;
+  try { row = await getInkPage(key); } catch (e) { /* ignore */ }
+  if (!overlay.isConnected) return; // 页面已经切走
+  Ink.attach(overlay, {
+    cssW: cssW,
+    cssH: cssH,
+    strokes: row ? (row.strokes || []) : [],
+    onChange: function (strokes) {
+      putInkPage(key, strokes).catch(function () { /* ignore */ });
+    }
+  });
+  Ink.setEnabled(noteMode);
+  Ink.setAllowTouch(noteMode && !isTabletLayout());
+  Ink.syncToolbars();
+}
+
+async function exportPreviewPdf() {
+  if (!previewFileId || (previewCat !== 'pdf' && previewCat !== 'image')) return;
+  if (previewExporting) return;
+  previewExporting = true;
+  try {
+    toast('正在生成 PDF…');
+    var file = await getFileById(previewFileId);
+    if (!file) return;
+    var canvases = [];
+    if (previewCat === 'pdf') {
+      if (!pdfDoc) { toast('PDF 还没加载完成'); return; }
+      for (var i = 1; i <= pdfDoc.numPages; i++) {
+        var page = await pdfDoc.getPage(i);
+        var vp1 = page.getViewport({ scale: 1 });
+        var scale = 1400 / vp1.width;
+        var vp = page.getViewport({ scale: scale });
+        var c = document.createElement('canvas');
+        c.width = Math.round(vp.width);
+        c.height = Math.round(vp.height);
+        var ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        var row = await getInkPage('doc:' + previewFileId + ':' + (i - 1));
+        if (row && row.strokes && row.strokes.length) {
+          Ink.drawStrokesOnto(ctx, row.strokes, c.width, c.height);
+        }
+        canvases.push(c);
+      }
+    } else {
+      var blob = new Blob([file.data], { type: file.type });
+      var url = URL.createObjectURL(blob);
+      var img = await new Promise(function (resolve, reject) {
+        var im = new Image();
+        im.onload = function () { resolve(im); };
+        im.onerror = function () { reject(new Error('图片加载失败')); };
+        im.src = url;
+      });
+      var maxSide = 2000;
+      var sc = Math.min(1, maxSide / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+      var cw = Math.max(1, Math.round((img.naturalWidth || 1) * sc));
+      var ch = Math.max(1, Math.round((img.naturalHeight || 1) * sc));
+      var c2 = document.createElement('canvas');
+      c2.width = cw;
+      c2.height = ch;
+      var ctx2 = c2.getContext('2d');
+      ctx2.fillStyle = '#ffffff';
+      ctx2.fillRect(0, 0, cw, ch);
+      ctx2.drawImage(img, 0, 0, cw, ch);
+      URL.revokeObjectURL(url);
+      var row2 = await getInkPage('doc:' + previewFileId + ':0');
+      if (row2 && row2.strokes && row2.strokes.length) {
+        Ink.drawStrokesOnto(ctx2, row2.strokes, cw, ch);
+      }
+      canvases.push(c2);
+    }
+    var baseName = (file.name || '资料').replace(/\.[^.]+$/, '');
+    var res = await Ink.savePdfFromCanvases(canvases, baseName + '-批注.pdf');
+    if (res === 'browser') toast('已导出 PDF');
+  } catch (e) {
+    console.error('导出 PDF 失败', e);
+    toast('导出失败：' + (e && e.message ? e.message : '未知错误'));
+  } finally {
+    previewExporting = false;
+  }
+}
+
+window.onFileSaved = function (ok, msg) {
+  if (ok) toast('PDF 已保存');
+  else if (msg) toast(msg);
+  else toast('未保存');
+};
 
 function setPreviewPager(total, index) {
   previewPager.total = total || 0;
@@ -1388,9 +1560,16 @@ async function renderPdfPage(pageNum) {
   await page.render({ canvasContext: ctx, viewport: viewport }).promise;
 
   container.innerHTML = '';
-  container.appendChild(canvas);
+  var stage = document.createElement('div');
+  stage.className = 'ink-stage';
+  stage.style.cssText = 'position:relative;display:inline-block;line-height:0;';
+  canvas.style.display = 'block';
+  stage.appendChild(canvas);
+  var overlay = makeInkOverlay(stage, displayW, displayH);
+  container.appendChild(stage);
   pdfCurrentPage = pageNum;
   updatePdfIndicator();
+  attachDocInk(overlay, displayW, displayH, pageNum - 1);
 }
 
 function updatePdfIndicator() {
@@ -1411,7 +1590,28 @@ function renderImage(data, type) {
   var blob = new Blob([data], { type: type });
   var url = URL.createObjectURL(blob);
   var container = document.getElementById('preview-content');
-  container.innerHTML = '<img src="' + url + '" class="max-w-full max-h-full object-contain rounded-[10px]" style="transition: transform 0.15s ease; transform: scale(1); transform-origin: center center" alt="preview">';
+  container.innerHTML = '';
+  var maxW = Math.max(160, container.clientWidth - 24);
+  var maxH = Math.max(160, container.clientHeight - 24);
+  var stage = document.createElement('div');
+  stage.className = 'ink-stage';
+  stage.style.cssText = 'position:relative;display:inline-block;line-height:0;transition:transform 0.15s ease;transform:scale(1);transform-origin:center center;';
+  var img = document.createElement('img');
+  img.alt = 'preview';
+  img.style.cssText = 'display:block;border-radius:10px;max-width:' + maxW + 'px;max-height:' + maxH + 'px;width:auto;height:auto;';
+  img.onload = function () {
+    var w = img.clientWidth, h = img.clientHeight;
+    if (!w || !h) return;
+    var overlay = makeInkOverlay(stage, w, h);
+    attachDocInk(overlay, w, h, 0);
+  };
+  img.src = url;
+  stage.appendChild(img);
+  container.appendChild(stage);
+  previewPager.kind = 'image';
+  previewPager.total = 1;
+  previewPager.index = 0;
+  setPreviewPager(1, 0);
 }
 
 async function renderWord(data, name) {
@@ -1675,6 +1875,9 @@ async function renderExcel(data, name) {
 }
 
 function closePreview() {
+  if (window.Ink) Ink.detach();
+  noteMode = false;
+  previewCat = '';
   document.getElementById('preview-overlay').classList.add('hidden');
   document.getElementById('preview-content').innerHTML = '';
   document.getElementById('preview-controls').classList.add('hidden');
@@ -1693,6 +1896,7 @@ function closePreview() {
   wordPages = [];
   pptSlides = [];
   previewSwipe = null;
+  resetPreviewNoteControls();
 }
 
 async function deletePreviewFile() {

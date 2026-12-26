@@ -7,6 +7,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.util.Base64;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.Window;
@@ -29,6 +30,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
@@ -51,11 +53,34 @@ public class MainActivity extends BridgeActivity {
     /** 课表 WebView 导入：返回解析结果后回调页面 */
     private ActivityResultLauncher<Intent> courseImportLauncher;
 
+    /** 导出的 PDF 等文件：等待系统保存位置选择结果 */
+    private ActivityResultLauncher<Intent> saveDocLauncher;
+    private byte[] pendingSaveBytes;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         // 本地通知插件直接注册：CI 构建会用空数组覆盖 capacitor.plugins.json，不依赖那个清单
         registerPlugin(LocalNotificationsPlugin.class);
         super.onCreate(savedInstanceState);
+        saveDocLauncher = registerForActivityResult(
+                new ActivityResultContracts.StartActivityForResult(),
+                result -> {
+                    byte[] data = pendingSaveBytes;
+                    pendingSaveBytes = null;
+                    if (result.getResultCode() == RESULT_OK && result.getData() != null && result.getData().getData() != null && data != null) {
+                        try (OutputStream os = getContentResolver().openOutputStream(result.getData().getData())) {
+                            if (os != null) {
+                                os.write(data);
+                                os.flush();
+                            }
+                            callJs("window.onFileSaved && window.onFileSaved(true, '')");
+                        } catch (Exception e) {
+                            callJs("window.onFileSaved && window.onFileSaved(false, '保存失败')");
+                        }
+                    } else {
+                        callJs("window.onFileSaved && window.onFileSaved(false, '')");
+                    }
+                });
         courseImportLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
                 result -> {
@@ -136,6 +161,7 @@ public class MainActivity extends BridgeActivity {
         webView.addJavascriptInterface(new UpdateBridge(), "AndroidUpdate");
         webView.addJavascriptInterface(new HapticBridge(), "AndroidHaptic");
         webView.addJavascriptInterface(new CourseImportBridge(), "AndroidCourseImport");
+        webView.addJavascriptInterface(new FileBridge(), "AndroidFile");
     }
 
     /** 在页面里执行一段 JS（主线程），用于把下载进度/结果回传 */
@@ -225,6 +251,31 @@ public class MainActivity extends BridgeActivity {
                     courseImportLauncher.launch(intent);
                 } catch (Exception ignored) {
                     // 启动失败时静默处理，页面侧会保留“仅在 App 内可用”的提示
+                }
+            });
+        }
+    }
+
+    /**
+     * 导出文件保存：页面把 PDF 等数据以 base64 传进来，弹出系统「保存到」选择器，
+     * 用户选好位置后写入并回调 window.onFileSaved(ok, msg)。
+     */
+    private class FileBridge {
+
+        @JavascriptInterface
+        public void saveBase64(final String fileName, final String base64, final String mime) {
+            if (base64 == null || base64.isEmpty()) return;
+            runOnUiThread(() -> {
+                try {
+                    pendingSaveBytes = Base64.decode(base64, Base64.DEFAULT);
+                    String name = (fileName == null || fileName.isEmpty()) ? "export.pdf" : fileName;
+                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType(mime == null || mime.isEmpty() ? "application/pdf" : mime);
+                    intent.putExtra(Intent.EXTRA_TITLE, name);
+                    saveDocLauncher.launch(intent);
+                } catch (Exception e) {
+                    callJs("window.onFileSaved && window.onFileSaved(false, '保存失败')");
                 }
             });
         }
